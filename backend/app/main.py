@@ -9,6 +9,7 @@ from app.price_action import analyze_candles
 from app.structure import analyze_breakout, analyze_multi_timeframe
 from app.data_quality import assess_data_quality
 from app.market_scanner import scan_market_snapshot
+from app.providers.factory import get_market_data_provider
 
 app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.5.0")
 
@@ -210,3 +211,23 @@ def scan_market(request: MarketScanRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.get("/api/v1/market/provider-status")
+def market_provider_status():
+    try:
+        provider = get_market_data_provider()
+    except RuntimeError as exc:
+        return {
+            "configured": False,
+            "provider": os.getenv("MARKET_DATA_PROVIDER", "unconfigured"),
+            "data_status": "unavailable",
+            "message": str(exc),
+        }
+    if provider.name == "unconfigured":
+        return {
+            "configured": False,
+            "provider": provider.name,
+            "data_status": "unavailable",
+            "message": "منبع داده واقعی هنوز پیکربندی نشده است؛ هیچ قیمت یا نمادی ساخته نمی‌شود.",
+        }
+    return {"configured": True, "provider": provider.name, "data_status": "provider_configured"}
