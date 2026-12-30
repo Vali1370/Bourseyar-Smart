@@ -49,7 +49,6 @@ class FakeClient:
 def test_symbol_search_keeps_only_exact_matches_and_filters_market(monkeypatch):
     monkeypatch.setattr("app.providers.tehran_stocks.ts.Client", FakeClient)
     provider = TehranStocksProvider(symbols=["فولاد", "کگل"])
-
     all_symbols = provider.list_symbols()
     assert [item.symbol for item in all_symbols] == ["فولاد", "کگل"]
     assert all_symbols[0].name == "فولاد مبارکه"
@@ -59,16 +58,13 @@ def test_symbol_search_keeps_only_exact_matches_and_filters_market(monkeypatch):
 
 def test_symbol_search_rejects_unknown_market(monkeypatch):
     monkeypatch.setattr("app.providers.tehran_stocks.ts.Client", FakeClient)
-    provider = TehranStocksProvider(symbols=["فولاد"])
     with pytest.raises(ValueError, match="market"):
-        provider.list_symbols(market="iran")
+        TehranStocksProvider(symbols=["فولاد"]).list_symbols(market="iran")
 
 
 def test_daily_history_maps_to_market_candles(monkeypatch):
     monkeypatch.setattr("app.providers.tehran_stocks.ts.Client", FakeClient)
-    provider = TehranStocksProvider(symbols=["فولاد"])
-    candles = provider.get_candles("فولاد", limit=3)
-
+    candles = TehranStocksProvider(symbols=["فولاد"]).get_candles("فولاد", limit=3)
     assert len(candles) == 2
     assert candles[0].timestamp.isoformat() == "2026-12-28T00:00:00+00:00"
     assert (candles[0].open, candles[0].high, candles[0].low, candles[0].close) == (
@@ -101,14 +97,22 @@ def test_non_finite_and_inconsistent_candles_are_discarded(monkeypatch):
     assert candles[0].timestamp.date() == date(2026, 12, 28)
 
 
+def test_history_rejects_symbols_outside_configured_universe(monkeypatch):
+    def fail_if_network_is_used(*args, **kwargs):
+        raise AssertionError("network client must not be created for an unconfigured symbol")
+
+    monkeypatch.setattr("app.providers.tehran_stocks.ts.Client", fail_if_network_is_used)
+    provider = TehranStocksProvider(symbols=["فولاد"])
+    with pytest.raises(ValueError, match="configured MARKET_SYMBOLS"):
+        provider.get_candles("نماد-دیگر")
+
+
 def test_history_limit_is_validated_before_network_call(monkeypatch):
     monkeypatch.setattr("app.providers.tehran_stocks.ts.Client", FakeClient)
-    provider = TehranStocksProvider(symbols=["فولاد"])
     with pytest.raises(ValueError, match="limit"):
-        provider.get_candles("فولاد", limit=0)
+        TehranStocksProvider(symbols=["فولاد"]).get_candles("فولاد", limit=0)
 
 
 def test_empty_universe_fails_closed():
-    provider = TehranStocksProvider(symbols=[])
     with pytest.raises(ProviderNotConfiguredError, match="MARKET_SYMBOLS"):
-        provider.list_symbols()
+        TehranStocksProvider(symbols=[]).list_symbols()
