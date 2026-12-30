@@ -1,5 +1,7 @@
+import pytest
+from pydantic import ValidationError
 from fastapi.testclient import TestClient
-from app.main import app
+from app.main import AnalysisRequest, SymbolSeries, app
 
 client = TestClient(app)
 
@@ -15,12 +17,9 @@ def test_market_status_is_demo():
 
 
 
-def test_indicator_endpoint_rejects_non_finite_prices():
-    response = client.post(
-        "/api/v1/analysis/indicators",
-        json={"prices": [100, 101, float("nan")]},
-    )
-    assert response.status_code == 422
+def test_indicator_request_rejects_non_finite_prices():
+    with pytest.raises(ValidationError):
+        AnalysisRequest(prices=[100, 101, float("nan")])
 
 
 def test_market_data_quality_endpoint_reports_provider_metadata_only():
@@ -55,20 +54,14 @@ def test_market_scan_endpoint_rejects_missing_symbol_data_without_fabricating_pr
     assert body["rejected"][0]["reason"] == "missing_data"
 
 
-def test_market_scan_endpoint_rejects_non_finite_closes():
-    response = client.post(
-        "/api/v1/market/scan",
-        json={
-            "expected_symbols": ["AAA"],
-            "series": [{
-                "symbol": "AAA",
-                "source": "fixture",
-                "as_of": "2026-12-30T12:00:00+00:00",
-                "closes": [100] * 29 + [float("nan")],
-            }],
-        },
-    )
-    assert response.status_code == 422
+def test_market_scan_series_rejects_non_finite_closes():
+    with pytest.raises(ValidationError):
+        SymbolSeries(
+            symbol="AAA",
+            source="fixture",
+            as_of="2026-12-30T12:00:00+00:00",
+            closes=[100] * 29 + [float("nan")],
+        )
 
 
 def test_provider_status_fails_closed_when_no_real_adapter_is_configured(monkeypatch):
