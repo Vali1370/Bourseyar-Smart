@@ -230,4 +230,11 @@ def market_provider_status():
             "data_status": "unavailable",
             "message": "منبع داده واقعی هنوز پیکربندی نشده است؛ هیچ قیمت یا نمادی ساخته نمی‌شود.",
         }
+    if provider.name == "tehran-stocks" and not provider.symbols:
+        return {
+            "configured": False,
+            "provider": provider.name,
+            "data_status": "unavailable",
+            "message": "آداپتور نصب شده اما MARKET_SYMBOLS خالی است؛ پوشش کامل بازار نیز هنوز تأیید نشده است.",
+        }
     return {"configured": True, "provider": provider.name, "data_status": "provider_configured"}
