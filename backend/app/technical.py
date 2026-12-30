@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from math import isfinite
-from statistics import mean, pstdev
+from statistics import mean
 from typing import Sequence
 
 from app.indicators import ema, rsi, sma
@@ -56,14 +56,16 @@ def trend_analysis(values: Sequence[float]) -> dict[str, float | str]:
     }
 
 
-def build_signal(values: Sequence[float]) -> dict[str, object]:
+def build_signal(values: Sequence[float], lookback: int = 60) -> dict[str, object]:
     data = _validated_prices(values)
     current = data[-1]
     rsi_value = rsi(data, 14)[-1]
     fast = ema(data, 12)[-1]
     slow = ema(data, 26)[-1]
     trend = trend_analysis(data)
-    levels = support_resistance(data)
+    if lookback > len(data):
+        raise ValueError("lookback cannot exceed the number of prices")
+    levels = support_resistance(data, lookback=min(lookback, len(data)))
     score = 0
     reasons: list[str] = []
     if trend["direction"] == "bullish":
