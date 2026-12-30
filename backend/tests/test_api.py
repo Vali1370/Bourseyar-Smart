@@ -80,3 +80,14 @@ def test_provider_status_rejects_unknown_adapter_name(monkeypatch):
     assert response.status_code == 200
     assert response.json()["configured"] is False
     assert "not implemented" in response.json()["message"]
+
+
+def test_tehran_stocks_provider_status_requires_explicit_universe(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "tehran-stocks")
+    monkeypatch.delenv("MARKET_SYMBOLS", raising=False)
+    response = client.get("/api/v1/market/provider-status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["configured"] is False
+    assert body["data_status"] == "unavailable"
+    assert "MARKET_SYMBOLS" in body["message"]
