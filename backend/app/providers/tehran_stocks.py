@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, time, timezone
+from math import isfinite
 from typing import Sequence
 
 import tehran_stocks as ts
@@ -56,9 +57,13 @@ class TehranStocksProvider:
             values = (bar.open, bar.high, bar.low, bar.close, bar.volume)
             if any(not isinstance(value, (int, float)) for value in values):
                 continue
-            if any(value != value for value in values):
+            if any(not isfinite(value) for value in values):
                 continue
             if min(bar.open, bar.high, bar.low, bar.close) <= 0 or bar.volume < 0:
+                continue
+            if bar.high < max(bar.open, bar.close) or bar.low > min(bar.open, bar.close):
+                continue
+            if bar.high < bar.low:
                 continue
             result.append(
                 MarketCandle(
