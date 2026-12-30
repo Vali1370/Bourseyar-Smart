@@ -39,3 +39,33 @@ def test_market_data_quality_endpoint_reports_provider_metadata_only():
     assert body["provider_verified"] is False
     assert body["coverage"]["status"] == "partial"
     assert body["usable_for_market_scan"] is False
+
+
+
+def test_market_scan_endpoint_rejects_missing_symbol_data_without_fabricating_prices():
+    response = client.post(
+        "/api/v1/market/scan",
+        json={"expected_symbols": ["AAA"], "series": []},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data_status"] == "demo"
+    assert body["provider_verified"] is False
+    assert body["scanned_symbols"] == 0
+    assert body["rejected"][0]["reason"] == "missing_data"
+
+
+def test_market_scan_endpoint_rejects_non_finite_closes():
+    response = client.post(
+        "/api/v1/market/scan",
+        json={
+            "expected_symbols": ["AAA"],
+            "series": [{
+                "symbol": "AAA",
+                "source": "fixture",
+                "as_of": "2026-12-30T12:00:00+00:00",
+                "closes": [100] * 29 + [float("nan")],
+            }],
+        },
+    )
+    assert response.status_code == 422
