@@ -69,3 +69,21 @@ def test_market_scan_endpoint_rejects_non_finite_closes():
         },
     )
     assert response.status_code == 422
+
+
+def test_provider_status_fails_closed_when_no_real_adapter_is_configured(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "unconfigured")
+    response = client.get("/api/v1/market/provider-status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["configured"] is False
+    assert body["provider"] == "unconfigured"
+    assert body["data_status"] == "unavailable"
+
+
+def test_provider_status_rejects_unknown_adapter_name(monkeypatch):
+    monkeypatch.setenv("MARKET_DATA_PROVIDER", "imaginary-provider")
+    response = client.get("/api/v1/market/provider-status")
+    assert response.status_code == 200
+    assert response.json()["configured"] is False
+    assert "not implemented" in response.json()["message"]
