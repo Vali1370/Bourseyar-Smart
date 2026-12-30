@@ -8,6 +8,7 @@ from app.technical import build_signal
 from app.price_action import analyze_candles
 from app.structure import analyze_breakout, analyze_multi_timeframe
 from app.data_quality import assess_data_quality
+from app.market_scanner import scan_market_snapshot
 
 app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.5.0")
 
@@ -90,6 +91,27 @@ class MarketDataQualityRequest(BaseModel):
     max_age_seconds: int = Field(default=900, ge=1, le=86400)
 
 
+class SymbolSeries(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    source: str = Field(min_length=1, max_length=200)
+    as_of: datetime
+    closes: list[float] = Field(min_length=30, max_length=5000)
+
+    @field_validator("closes")
+    @classmethod
+    def validate_closes(cls, values):
+        if any(not isfinite(value) or value <= 0 for value in values):
+            raise ValueError("closes must contain only finite positive numbers")
+        return values
+
+
+class MarketScanRequest(BaseModel):
+    expected_symbols: list[str] = Field(min_length=1, max_length=2000)
+    series: list[SymbolSeries] = Field(default_factory=list, max_length=2000)
+    max_age_seconds: int = Field(default=900, ge=1, le=86400)
+    lookback: int = Field(default=60, ge=10, le=5000)
+
+
 @app.get("/health", response_model=HealthResponse)
 def health():
     return HealthResponse(status="ok", environment=os.getenv("BOURSEYAR_ENV", "development"), data_mode=os.getenv("MARKET_DATA_PROVIDER", "demo"), timestamp=datetime.now(timezone.utc))
@@ -164,6 +186,27 @@ def market_data_quality(request: MarketDataQualityRequest):
             received_count=request.received_symbols,
             expected_count=request.expected_symbols,
             max_age_seconds=request.max_age_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+
+@app.post("/api/v1/market/scan")
+def scan_market(request: MarketScanRequest):
+    snapshot = {item.symbol.strip().upper(): {
+        "source": item.source,
+        "as_of": item.as_of,
+        "closes": item.closes,
+    } for item in request.series}
+    if len(snapshot) != len(request.series):
+        raise HTTPException(status_code=422, detail="duplicate symbol series are not allowed")
+    try:
+        return scan_market_snapshot(
+            snapshot=snapshot,
+            expected_symbols=request.expected_symbols,
+            max_age_seconds=request.max_age_seconds,
+            lookback=request.lookback,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
