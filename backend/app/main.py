@@ -1,15 +1,22 @@
 from datetime import datetime, timezone
 import os
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from app.indicators import sma, ema, rsi, macd, bollinger_bands
 
-app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.1.0")
+app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.2.0")
 
 class HealthResponse(BaseModel):
     status: str
     environment: str
     data_mode: str
     timestamp: datetime
+
+class AnalysisRequest(BaseModel):
+    prices: list[float] = Field(min_length=2, max_length=5000)
+    rsi_period: int = Field(default=14, ge=2, le=100)
+    sma_period: int = Field(default=20, ge=2, le=500)
+    ema_period: int = Field(default=20, ge=2, le=500)
 
 @app.get("/health", response_model=HealthResponse)
 def health():
@@ -33,3 +40,22 @@ def market_status():
 @app.get("/api/v1/watchlist")
 def watchlist():
     return {"items": [], "data_status": "demo"}
+
+@app.post("/api/v1/analysis/indicators")
+def analyze_indicators(request: AnalysisRequest):
+    required = max(request.rsi_period + 1, request.sma_period, request.ema_period, 26)
+    if len(request.prices) < required:
+        raise HTTPException(status_code=422, detail=f"برای این تنظیمات حداقل {required} قیمت لازم است.")
+    try:
+        return {
+            "data_status": "demo",
+            "warning": "این محاسبات فقط روی قیمت‌های ورودی انجام شده‌اند؛ منبع و اصالت قیمت‌ها تأیید نشده است.",
+            "rsi": rsi(request.prices, request.rsi_period),
+            "sma": sma(request.prices, request.sma_period),
+            "ema": ema(request.prices, request.ema_period),
+            "macd": macd(request.prices),
+            "bollinger": bollinger_bands(request.prices),
+            "as_of": datetime.now(timezone.utc).isoformat(),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
