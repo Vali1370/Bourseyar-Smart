@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "بورس‌یار هوشمند",
+    "slug": "bourseyar-smart",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": { "package": "ir.bourseyar.smart" }
+  }
+}
