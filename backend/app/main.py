@@ -3,8 +3,10 @@ import os
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from app.indicators import sma, ema, rsi, macd, bollinger_bands
+from app.technical import build_signal
 
-app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.2.0")
+app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.3.0")
+
 
 class HealthResponse(BaseModel):
     status: str
@@ -12,11 +14,18 @@ class HealthResponse(BaseModel):
     data_mode: str
     timestamp: datetime
 
+
 class AnalysisRequest(BaseModel):
     prices: list[float] = Field(min_length=2, max_length=5000)
     rsi_period: int = Field(default=14, ge=2, le=100)
     sma_period: int = Field(default=20, ge=2, le=500)
     ema_period: int = Field(default=20, ge=2, le=500)
+
+
+class SignalRequest(BaseModel):
+    prices: list[float] = Field(min_length=30, max_length=5000)
+    lookback: int = Field(default=60, ge=10, le=5000)
+
 
 @app.get("/health", response_model=HealthResponse)
 def health():
@@ -26,6 +35,7 @@ def health():
         data_mode=os.getenv("MARKET_DATA_PROVIDER", "demo"),
         timestamp=datetime.now(timezone.utc),
     )
+
 
 @app.get("/api/v1/market/status")
 def market_status():
@@ -37,9 +47,11 @@ def market_status():
         "as_of": datetime.now(timezone.utc).isoformat(),
     }
 
+
 @app.get("/api/v1/watchlist")
 def watchlist():
     return {"items": [], "data_status": "demo"}
+
 
 @app.post("/api/v1/analysis/indicators")
 def analyze_indicators(request: AnalysisRequest):
@@ -57,5 +69,15 @@ def analyze_indicators(request: AnalysisRequest):
             "bollinger": bollinger_bands(request.prices),
             "as_of": datetime.now(timezone.utc).isoformat(),
         }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/analysis/signal")
+def analyze_signal(request: SignalRequest):
+    try:
+        result = build_signal(request.prices)
+        result["as_of"] = datetime.now(timezone.utc).isoformat()
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
