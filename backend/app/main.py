@@ -76,7 +76,7 @@ def analyze_indicators(request: AnalysisRequest):
 @app.post("/api/v1/analysis/signal")
 def analyze_signal(request: SignalRequest):
     try:
-        result = build_signal(request.prices)
+        result = build_signal(request.prices, request.lookback)
         result["as_of"] = datetime.now(timezone.utc).isoformat()
         return result
     except ValueError as exc:
