@@ -18,7 +18,8 @@ def test_scanner_analyzes_valid_symbols_and_sorts_by_score_strength():
     assert result["data_status"] == "demo"
     assert result["provider_verified"] is False
     assert result["scanned_symbols"] == 2
-    assert result["candidates"][0]["symbol"] == "AAA"
+    scores = [abs(item["analysis"]["score"]) for item in result["candidates"]]
+    assert scores == sorted(scores, reverse=True)
 
 
 def test_scanner_rejects_missing_stale_and_invalid_symbols():
