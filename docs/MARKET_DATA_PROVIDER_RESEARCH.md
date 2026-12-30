@@ -1,0 +1,48 @@
+# Market data provider research
+
+## Decision (2026-12-30)
+
+**Candidate for a controlled integration spike:** `ghodsizadeh/tehran-stocks` v3, used as a dependency rather than copying its transport/parsing implementation.
+
+Repository: https://github.com/ghodsizadeh/tehran-stocks  
+Documentation: https://ghodsizadeh.github.io/tehran-stocks/
+
+The upstream repository advertises:
+- TSETMC-backed quote and daily OHLCV history retrieval.
+- Adjusted and unadjusted history.
+- Instrument search, market overview, order book, and individual/institutional flow.
+- Persian symbol normalization and Jalali date conversion.
+- Python 3.11+ requirement and an MIT license for the SDK code.
+
+The current upstream README documents the sync client surface as `Client()`, `client.prices.quote(symbol)`, `client.prices.history(symbol, days=..., adjusted=...)`, and `client.instruments.search(query)`.
+
+## Important limitations and release gates
+
+1. **The SDK's MIT license covers the SDK code, not automatically the underlying TSETMC data.** It is not evidence that Bourseyar may redistribute, cache indefinitely, or commercially resell market data. Obtain/verify the applicable data-use terms before public production use.
+2. The upstream source describes the TSETMC JSON interface as an upstream dependency. Endpoint behavior and availability can change; it is not a contractual uptime guarantee.
+3. The inspected public SDK surface supports searching instruments by a supplied query. This research did not establish a documented, complete all-market instrument-directory method suitable for the scanner's full-universe requirement. Do not emulate a full directory by guessing prefixes or scraping HTML.
+4. TSETMC requests may be inaccessible from some hosting regions. The separate Rust client documentation also reports an in-Iran hosting constraint; this is a deployment risk to test, not a universal guarantee about every client or endpoint.
+5. No live request has been made by Bourseyar in this research step. No provider is considered connected or verified.
+
+## Proposed integration sequence
+
+1. Confirm data-use/redistribution terms and the intended deployment region.
+2. Run a small, opt-in live connectivity probe from the actual deployment environment.
+3. Verify exact-symbol lookup and daily history against a manually checked source sample; record source retrieval time, exchange session date, timezone assumptions, and whether prices are adjusted.
+4. Establish complete and correctly classified TSE/IFB instrument-universe coverage before enabling all-market scans.
+5. Add a provider adapter behind the existing `MarketDataProvider` contract only after the above gates pass.
+6. Keep live integration tests opt-in; keep deterministic fixture tests as the default CI suite.
+7. Until all gates pass, the API must continue to report data as unavailable/demo and must not generate production-labelled signals from unverified input.
+
+## Alternatives reviewed
+
+- `mahs4d/tsetmc-api`: MIT-licensed, but the inspected PyPI release is older (2023); less attractive than the current v3 SDK for a new integration.
+- `s-diaco/tse-data`: another TSETMC client; further API and maintenance review would be required.
+- Direct use of undocumented endpoints: rejected as the first implementation path because it increases schema-drift and operational risk.
+
+## Sources
+
+- Tehran Stocks SDK: https://github.com/ghodsizadeh/tehran-stocks
+- TSETMC endpoint notes (third-party, explicitly undocumented): https://github.com/mazaheriMahdi/fis-agent/blob/main/docs/domain/tsetmc-api.md
+- Older tsetmc-api package: https://pypi.org/project/tsetmc-api/
+- tse-data client: https://github.com/s-diaco/tse-data
