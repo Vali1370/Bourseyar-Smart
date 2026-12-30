@@ -46,3 +46,16 @@ The current upstream README documents the sync client surface as `Client()`, `cl
 - TSETMC endpoint notes (third-party, explicitly undocumented): https://github.com/mazaheriMahdi/fis-agent/blob/main/docs/domain/tsetmc-api.md
 - Older tsetmc-api package: https://pypi.org/project/tsetmc-api/
 - tse-data client: https://github.com/s-diaco/tse-data
+
+## Implementation update (2026-12-31)
+
+A first opt-in adapter now exists at `backend/app/providers/tehran_stocks.py` and is registered as `MARKET_DATA_PROVIDER=tehran-stocks`. It uses the upstream v3 sync client for exact ticker search and adjusted daily OHLCV history. The dependency is constrained to `tehran-stocks>=3,<4`.
+
+The adapter deliberately requires `MARKET_SYMBOLS` (comma-separated exact tickers). It does **not** claim to enumerate every TSE/IFB instrument. `provider-status` remains `unavailable` when the adapter is selected but no explicit ticker universe is configured. Only daily candles are currently supported. No live TSETMC request has yet been verified from Bourseyar's runtime, and the adapter must not be treated as production-verified until connectivity, field correctness, data freshness, and terms of use are checked.
+
+Example configuration for a limited manual probe (not full-market coverage):
+
+```dotenv
+MARKET_DATA_PROVIDER=tehran-stocks
+MARKET_SYMBOLS=فولاد,فملی,کگل
+```
