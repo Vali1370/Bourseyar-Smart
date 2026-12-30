@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import os
+from math import isfinite
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 from app.indicators import sma, ema, rsi, macd, bollinger_bands
@@ -24,7 +25,7 @@ class AnalysisRequest(BaseModel):
     @field_validator("prices")
     @classmethod
     def validate_prices(cls, values):
-        if any(not __import__("math").isfinite(value) or value <= 0 for value in values):
+        if any(not isfinite(value) or value <= 0 for value in values):
             raise ValueError("prices must contain only finite positive numbers")
         return values
     rsi_period: int = Field(default=14, ge=2, le=100)
@@ -39,7 +40,7 @@ class SignalRequest(BaseModel):
     @field_validator("prices")
     @classmethod
     def validate_prices(cls, values):
-        if any(not __import__("math").isfinite(value) or value <= 0 for value in values):
+        if any(not isfinite(value) or value <= 0 for value in values):
             raise ValueError("prices must contain only finite positive numbers")
         return values
 
