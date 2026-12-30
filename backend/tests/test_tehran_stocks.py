@@ -37,19 +37,11 @@ class FakeClient:
         return [
             SimpleNamespace(
                 date=date(2026, 12, 28),
-                open=100.0,
-                high=112.0,
-                low=98.0,
-                close=110.0,
-                volume=1200,
+                open=100.0, high=112.0, low=98.0, close=110.0, volume=1200,
             ),
             SimpleNamespace(
                 date=date(2026, 12, 29),
-                open=110.0,
-                high=115.0,
-                low=108.0,
-                close=113.0,
-                volume=1500,
+                open=110.0, high=115.0, low=108.0, close=113.0, volume=1500,
             ),
         ]
 
@@ -61,12 +53,8 @@ def test_symbol_search_keeps_only_exact_matches_and_filters_market(monkeypatch):
     all_symbols = provider.list_symbols()
     assert [item.symbol for item in all_symbols] == ["فولاد", "کگل"]
     assert all_symbols[0].name == "فولاد مبارکه"
-
-    tse_symbols = provider.list_symbols(market="tse")
-    assert [item.symbol for item in tse_symbols] == ["فولاد", "کگل"]
-
-    farabourse_symbols = provider.list_symbols(market="farabourse")
-    assert farabourse_symbols == []
+    assert [item.symbol for item in provider.list_symbols(market="tse")] == ["فولاد", "کگل"]
+    assert provider.list_symbols(market="farabourse") == []
 
 
 def test_symbol_search_rejects_unknown_market(monkeypatch):
@@ -79,7 +67,6 @@ def test_symbol_search_rejects_unknown_market(monkeypatch):
 def test_daily_history_maps_to_market_candles(monkeypatch):
     monkeypatch.setattr("app.providers.tehran_stocks.ts.Client", FakeClient)
     provider = TehranStocksProvider(symbols=["فولاد"])
-
     candles = provider.get_candles("فولاد", limit=3)
 
     assert len(candles) == 2
@@ -88,6 +75,30 @@ def test_daily_history_maps_to_market_candles(monkeypatch):
         100.0, 112.0, 98.0, 110.0
     )
     assert candles[1].volume == 1500.0
+
+
+def test_non_finite_and_inconsistent_candles_are_discarded(monkeypatch):
+    class InvalidHistoryClient(FakeClient):
+        def history(self, symbol, days, adjusted):
+            return [
+                SimpleNamespace(
+                    date=date(2026, 12, 28),
+                    open=100.0, high=112.0, low=98.0, close=110.0, volume=1200,
+                ),
+                SimpleNamespace(
+                    date=date(2026, 12, 29),
+                    open=110.0, high=float("inf"), low=108.0, close=113.0, volume=1500,
+                ),
+                SimpleNamespace(
+                    date=date(2026, 12, 30),
+                    open=110.0, high=111.0, low=108.0, close=113.0, volume=1500,
+                ),
+            ]
+
+    monkeypatch.setattr("app.providers.tehran_stocks.ts.Client", InvalidHistoryClient)
+    candles = TehranStocksProvider(symbols=["فولاد"]).get_candles("فولاد", limit=3)
+    assert len(candles) == 1
+    assert candles[0].timestamp.date() == date(2026, 12, 28)
 
 
 def test_history_limit_is_validated_before_network_call(monkeypatch):
