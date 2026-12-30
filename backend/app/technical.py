@@ -18,8 +18,9 @@ def _validated_prices(values: Sequence[float]) -> list[float]:
 
 def support_resistance(values: Sequence[float], lookback: int = 60, window: int = 2) -> dict[str, list[float]]:
     data = _validated_prices(values)
-    if lookback < 10 or lookback > len(data):
-        raise ValueError("lookback must be between 10 and the number of prices")
+    if lookback < 10:
+        raise ValueError("lookback must be at least 10")
+    lookback = min(lookback, len(data))
     if window < 1 or window > 10:
         raise ValueError("window must be between 1 and 10")
     sample = data[-lookback:]
