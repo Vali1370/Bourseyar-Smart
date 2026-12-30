@@ -5,8 +5,9 @@ from pydantic import BaseModel, Field, model_validator
 from app.indicators import sma, ema, rsi, macd, bollinger_bands
 from app.technical import build_signal
 from app.price_action import analyze_candles
+from app.structure import analyze_breakout, analyze_multi_timeframe
 
-app = FastAPI(title='Bourseyar Smart API', description='API اولیه بورس‌یار هوشمند', version='0.4.0')
+app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.5.0")
 
 
 class HealthResponse(BaseModel):
@@ -35,12 +36,12 @@ class Candle(BaseModel):
     close: float = Field(gt=0)
     volume: float = Field(default=0, ge=0)
 
-    @model_validator(mode='after')
+    @model_validator(mode="after")
     def validate_ohlc(self):
         if self.high < max(self.open, self.close, self.low):
-            raise ValueError('high must be the highest candle price')
+            raise ValueError("high must be the highest candle price")
         if self.low > min(self.open, self.close, self.high):
-            raise ValueError('low must be the lowest candle price')
+            raise ValueError("low must be the lowest candle price")
         return self
 
 
@@ -48,44 +49,82 @@ class CandleAnalysisRequest(BaseModel):
     candles: list[Candle] = Field(min_length=3, max_length=5000)
 
 
-@app.get('/health', response_model=HealthResponse)
+class MultiTimeframeRequest(BaseModel):
+    daily: list[float] | None = Field(default=None, min_length=30, max_length=5000)
+    weekly: list[float] | None = Field(default=None, min_length=30, max_length=5000)
+    monthly: list[float] | None = Field(default=None, min_length=30, max_length=5000)
+
+    @model_validator(mode="after")
+    def require_one_timeframe(self):
+        if not any((self.daily, self.weekly, self.monthly)):
+            raise ValueError("at least one timeframe series is required")
+        return self
+
+
+class BreakoutRequest(BaseModel):
+    candles: list[Candle] = Field(min_length=6, max_length=5000)
+    lookback: int = Field(default=20, ge=5, le=1000)
+
+
+@app.get("/health", response_model=HealthResponse)
 def health():
-    return HealthResponse(status='ok', environment=os.getenv('BOURSEYAR_ENV', 'development'), data_mode=os.getenv('MARKET_DATA_PROVIDER', 'demo'), timestamp=datetime.now(timezone.utc))
+    return HealthResponse(status="ok", environment=os.getenv("BOURSEYAR_ENV", "development"), data_mode=os.getenv("MARKET_DATA_PROVIDER", "demo"), timestamp=datetime.now(timezone.utc))
 
 
-@app.get('/api/v1/market/status')
+@app.get("/api/v1/market/status")
 def market_status():
-    return {'market': 'iran', 'coverage': ['بورس', 'فرابورس'], 'data_status': 'demo', 'message': 'اتصال منبع داده معتبر هنوز پیکربندی نشده است.', 'as_of': datetime.now(timezone.utc).isoformat()}
+    return {"market": "iran", "coverage": ["بورس", "فرابورس"], "data_status": "demo", "message": "اتصال منبع داده معتبر هنوز پیکربندی نشده است.", "as_of": datetime.now(timezone.utc).isoformat()}
 
 
-@app.get('/api/v1/watchlist')
+@app.get("/api/v1/watchlist")
 def watchlist():
-    return {'items': [], 'data_status': 'demo'}
+    return {"items": [], "data_status": "demo"}
 
 
-@app.post('/api/v1/analysis/indicators')
+@app.post("/api/v1/analysis/indicators")
 def analyze_indicators(request: AnalysisRequest):
     required = max(request.rsi_period + 1, request.sma_period, request.ema_period, 26)
     if len(request.prices) < required:
-        raise HTTPException(status_code=422, detail=f'برای این تنظیمات حداقل {required} قیمت لازم است.')
+        raise HTTPException(status_code=422, detail=f"برای این تنظیمات حداقل {required} قیمت لازم است.")
     try:
-        return {'data_status': 'demo', 'warning': 'این محاسبات فقط روی قیمت‌های ورودی انجام شده‌اند؛ منبع و اصالت قیمت‌ها تأیید نشده است.', 'rsi': rsi(request.prices, request.rsi_period), 'sma': sma(request.prices, request.sma_period), 'ema': ema(request.prices, request.ema_period), 'macd': macd(request.prices), 'bollinger': bollinger_bands(request.prices), 'as_of': datetime.now(timezone.utc).isoformat()}
+        return {"data_status": "demo", "warning": "این محاسبات فقط روی قیمت‌های ورودی انجام شده‌اند؛ منبع و اصالت قیمت‌ها تأیید نشده است.", "rsi": rsi(request.prices, request.rsi_period), "sma": sma(request.prices, request.sma_period), "ema": ema(request.prices, request.ema_period), "macd": macd(request.prices), "bollinger": bollinger_bands(request.prices), "as_of": datetime.now(timezone.utc).isoformat()}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post('/api/v1/analysis/signal')
+@app.post("/api/v1/analysis/signal")
 def analyze_signal(request: SignalRequest):
     try:
         result = build_signal(request.prices, request.lookback)
-        result['as_of'] = datetime.now(timezone.utc).isoformat()
+        result["as_of"] = datetime.now(timezone.utc).isoformat()
         return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post('/api/v1/analysis/candles')
+@app.post("/api/v1/analysis/candles")
 def analyze_candle_patterns(request: CandleAnalysisRequest):
     result = analyze_candles([item.model_dump() for item in request.candles])
-    result['as_of'] = datetime.now(timezone.utc).isoformat()
+    result["as_of"] = datetime.now(timezone.utc).isoformat()
     return result
+
+
+@app.post("/api/v1/analysis/multi-timeframe")
+def analyze_timeframes(request: MultiTimeframeRequest):
+    series = {name: getattr(request, name) for name in ("daily", "weekly", "monthly") if getattr(request, name) is not None}
+    try:
+        result = analyze_multi_timeframe(series)
+        result["as_of"] = datetime.now(timezone.utc).isoformat()
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/analysis/breakout")
+def analyze_price_breakout(request: BreakoutRequest):
+    try:
+        result = analyze_breakout([item.model_dump() for item in request.candles], request.lookback)
+        result["as_of"] = datetime.now(timezone.utc).isoformat()
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
