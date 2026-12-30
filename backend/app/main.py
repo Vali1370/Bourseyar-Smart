@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 import os
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from app.indicators import sma, ema, rsi, macd, bollinger_bands
 from app.technical import build_signal
+from app.price_action import analyze_candles
 
-app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.3.0")
+app = FastAPI(title='Bourseyar Smart API', description='API اولیه بورس‌یار هوشمند', version='0.4.0')
 
 
 class HealthResponse(BaseModel):
@@ -27,57 +28,64 @@ class SignalRequest(BaseModel):
     lookback: int = Field(default=60, ge=10, le=5000)
 
 
-@app.get("/health", response_model=HealthResponse)
+class Candle(BaseModel):
+    open: float = Field(gt=0)
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+    close: float = Field(gt=0)
+    volume: float = Field(default=0, ge=0)
+
+    @model_validator(mode='after')
+    def validate_ohlc(self):
+        if self.high < max(self.open, self.close, self.low):
+            raise ValueError('high must be the highest candle price')
+        if self.low > min(self.open, self.close, self.high):
+            raise ValueError('low must be the lowest candle price')
+        return self
+
+
+class CandleAnalysisRequest(BaseModel):
+    candles: list[Candle] = Field(min_length=3, max_length=5000)
+
+
+@app.get('/health', response_model=HealthResponse)
 def health():
-    return HealthResponse(
-        status="ok",
-        environment=os.getenv("BOURSEYAR_ENV", "development"),
-        data_mode=os.getenv("MARKET_DATA_PROVIDER", "demo"),
-        timestamp=datetime.now(timezone.utc),
-    )
+    return HealthResponse(status='ok', environment=os.getenv('BOURSEYAR_ENV', 'development'), data_mode=os.getenv('MARKET_DATA_PROVIDER', 'demo'), timestamp=datetime.now(timezone.utc))
 
 
-@app.get("/api/v1/market/status")
+@app.get('/api/v1/market/status')
 def market_status():
-    return {
-        "market": "iran",
-        "coverage": ["بورس", "فرابورس"],
-        "data_status": "demo",
-        "message": "اتصال منبع داده معتبر هنوز پیکربندی نشده است.",
-        "as_of": datetime.now(timezone.utc).isoformat(),
-    }
+    return {'market': 'iran', 'coverage': ['بورس', 'فرابورس'], 'data_status': 'demo', 'message': 'اتصال منبع داده معتبر هنوز پیکربندی نشده است.', 'as_of': datetime.now(timezone.utc).isoformat()}
 
 
-@app.get("/api/v1/watchlist")
+@app.get('/api/v1/watchlist')
 def watchlist():
-    return {"items": [], "data_status": "demo"}
+    return {'items': [], 'data_status': 'demo'}
 
 
-@app.post("/api/v1/analysis/indicators")
+@app.post('/api/v1/analysis/indicators')
 def analyze_indicators(request: AnalysisRequest):
     required = max(request.rsi_period + 1, request.sma_period, request.ema_period, 26)
     if len(request.prices) < required:
-        raise HTTPException(status_code=422, detail=f"برای این تنظیمات حداقل {required} قیمت لازم است.")
+        raise HTTPException(status_code=422, detail=f'برای این تنظیمات حداقل {required} قیمت لازم است.')
     try:
-        return {
-            "data_status": "demo",
-            "warning": "این محاسبات فقط روی قیمت‌های ورودی انجام شده‌اند؛ منبع و اصالت قیمت‌ها تأیید نشده است.",
-            "rsi": rsi(request.prices, request.rsi_period),
-            "sma": sma(request.prices, request.sma_period),
-            "ema": ema(request.prices, request.ema_period),
-            "macd": macd(request.prices),
-            "bollinger": bollinger_bands(request.prices),
-            "as_of": datetime.now(timezone.utc).isoformat(),
-        }
+        return {'data_status': 'demo', 'warning': 'این محاسبات فقط روی قیمت‌های ورودی انجام شده‌اند؛ منبع و اصالت قیمت‌ها تأیید نشده است.', 'rsi': rsi(request.prices, request.rsi_period), 'sma': sma(request.prices, request.sma_period), 'ema': ema(request.prices, request.ema_period), 'macd': macd(request.prices), 'bollinger': bollinger_bands(request.prices), 'as_of': datetime.now(timezone.utc).isoformat()}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post("/api/v1/analysis/signal")
+@app.post('/api/v1/analysis/signal')
 def analyze_signal(request: SignalRequest):
     try:
         result = build_signal(request.prices, request.lookback)
-        result["as_of"] = datetime.now(timezone.utc).isoformat()
+        result['as_of'] = datetime.now(timezone.utc).isoformat()
         return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post('/api/v1/analysis/candles')
+def analyze_candle_patterns(request: CandleAnalysisRequest):
+    result = analyze_candles([item.model_dump() for item in request.candles])
+    result['as_of'] = datetime.now(timezone.utc).isoformat()
+    return result
