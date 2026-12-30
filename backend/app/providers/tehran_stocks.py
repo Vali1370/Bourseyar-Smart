@@ -46,6 +46,8 @@ class TehranStocksProvider:
     def get_candles(
         self, symbol: str, timeframe: str = "1d", limit: int = 500
     ) -> Sequence[MarketCandle]:
+        if symbol not in self.symbols:
+            raise ValueError("symbol must be included in the configured MARKET_SYMBOLS universe")
         if timeframe != "1d":
             raise ValueError("TSETMC adapter currently supports daily candles only")
         if limit < 1 or limit > 5000:
