@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 import os
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from app.indicators import sma, ema, rsi, macd, bollinger_bands
 from app.technical import build_signal
 from app.price_action import analyze_candles
 from app.structure import analyze_breakout, analyze_multi_timeframe
+from app.data_quality import assess_data_quality
 
 app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.5.0")
 
@@ -19,6 +20,13 @@ class HealthResponse(BaseModel):
 
 class AnalysisRequest(BaseModel):
     prices: list[float] = Field(min_length=2, max_length=5000)
+
+    @field_validator("prices")
+    @classmethod
+    def validate_prices(cls, values):
+        if any(not __import__("math").isfinite(value) or value <= 0 for value in values):
+            raise ValueError("prices must contain only finite positive numbers")
+        return values
     rsi_period: int = Field(default=14, ge=2, le=100)
     sma_period: int = Field(default=20, ge=2, le=500)
     ema_period: int = Field(default=20, ge=2, le=500)
@@ -28,13 +36,20 @@ class SignalRequest(BaseModel):
     prices: list[float] = Field(min_length=30, max_length=5000)
     lookback: int = Field(default=60, ge=10, le=5000)
 
+    @field_validator("prices")
+    @classmethod
+    def validate_prices(cls, values):
+        if any(not __import__("math").isfinite(value) or value <= 0 for value in values):
+            raise ValueError("prices must contain only finite positive numbers")
+        return values
+
 
 class Candle(BaseModel):
-    open: float = Field(gt=0)
-    high: float = Field(gt=0)
-    low: float = Field(gt=0)
-    close: float = Field(gt=0)
-    volume: float = Field(default=0, ge=0)
+    open: float = Field(gt=0, allow_inf_nan=False)
+    high: float = Field(gt=0, allow_inf_nan=False)
+    low: float = Field(gt=0, allow_inf_nan=False)
+    close: float = Field(gt=0, allow_inf_nan=False)
+    volume: float = Field(default=0, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_ohlc(self):
@@ -64,6 +79,14 @@ class MultiTimeframeRequest(BaseModel):
 class BreakoutRequest(BaseModel):
     candles: list[Candle] = Field(min_length=6, max_length=5000)
     lookback: int = Field(default=20, ge=5, le=1000)
+
+
+class MarketDataQualityRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=200)
+    as_of: datetime
+    received_symbols: int = Field(ge=0, le=100000)
+    expected_symbols: int = Field(ge=1, le=100000)
+    max_age_seconds: int = Field(default=900, ge=1, le=86400)
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -126,5 +149,20 @@ def analyze_price_breakout(request: BreakoutRequest):
         result = analyze_breakout([item.model_dump() for item in request.candles], request.lookback)
         result["as_of"] = datetime.now(timezone.utc).isoformat()
         return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+
+@app.post("/api/v1/market/data-quality")
+def market_data_quality(request: MarketDataQualityRequest):
+    try:
+        return assess_data_quality(
+            source=request.source,
+            as_of=request.as_of,
+            received_count=request.received_symbols,
+            expected_count=request.expected_symbols,
+            max_age_seconds=request.max_age_seconds,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
