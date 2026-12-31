@@ -44,6 +44,7 @@ type WalkForwardResult = {
   skipped_fold_count: number;
   metrics: { total_return_percent: number; max_drawdown_percent: number; trade_count: number; win_rate_percent: number; final_equity: number };
   folds: WalkForwardFold[];
+  equity_curve: { timestamp: string; equity: number; fold: number }[];
   warning: string;
 };
 
@@ -68,6 +69,7 @@ export default function App() {
   const [trainBars, setTrainBars] = useState("120");
   const [testBars, setTestBars] = useState("90");
   const [walkForward, setWalkForward] = useState<WalkForwardResult | null>(null);
+  const [selectedFold, setSelectedFold] = useState<number | null>(null);
 
 
   const runStrategyComparison = async () => {
@@ -138,6 +140,7 @@ export default function App() {
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "آزمون Walk-Forward ناموفق بود.");
       setWalkForward(body as WalkForwardResult);
+      setSelectedFold(null);
       setMessage(`آزمون خارج از نمونه برای ${ticker} انجام شد؛ ${formatNumber(body.evaluated_fold_count)} پنجره ارزیابی شد.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "خطای ناشناخته در ارتباط با سرور.");
@@ -205,6 +208,18 @@ export default function App() {
       setBusy(false);
     }
   };
+
+  const equityPoints = walkForward?.equity_curve ?? [];
+  const visibleEquityPoints = selectedFold === null
+    ? equityPoints
+    : equityPoints.filter((point) => point.fold === selectedFold);
+  const chartSample = visibleEquityPoints.length > 36
+    ? Array.from({ length: 36 }, (_, index) => visibleEquityPoints[Math.floor(index * (visibleEquityPoints.length - 1) / 35)])
+    : visibleEquityPoints;
+  const equityValues = chartSample.map((point) => point.equity);
+  const minEquity = equityValues.length ? Math.min(...equityValues) : 0;
+  const maxEquity = equityValues.length ? Math.max(...equityValues) : 0;
+  const equityRange = maxEquity - minEquity;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -297,6 +312,32 @@ export default function App() {
               <Tile title="نرخ برد" value={`${formatNumber(walkForward.metrics.win_rate_percent)}٪`} note="معاملات بسته‌شده آزمون" />
             </View>
             <Text style={styles.hint}>پنجره‌های ارزیابی‌شده: {formatNumber(walkForward.evaluated_fold_count)} · ردشده: {formatNumber(walkForward.skipped_fold_count)} · تأیید منبع داده: خیر</Text>
+            <View style={styles.panel}>
+              <Text style={styles.panelText}>منحنی سرمایه خارج از نمونه</Text>
+              <Text style={styles.hint}>هر ستون یک نقطه از مسیر سرمایه است؛ نمودار فقط داده‌های آزمون را نشان می‌دهد.</Text>
+              <View style={styles.chartControls}>
+                <TouchableOpacity onPress={() => setSelectedFold(null)} style={[styles.chartChip, selectedFold === null && styles.chartChipActive]}>
+                  <Text style={[styles.chartChipText, selectedFold === null && styles.chartChipTextActive]}>همه پنجره‌ها</Text>
+                </TouchableOpacity>
+                {walkForward.folds.filter((fold) => fold.status === "evaluated").map((fold) => (
+                  <TouchableOpacity key={fold.fold} onPress={() => setSelectedFold(fold.fold)} style={[styles.chartChip, selectedFold === fold.fold && styles.chartChipActive]}>
+                    <Text style={[styles.chartChipText, selectedFold === fold.fold && styles.chartChipTextActive]}>پنجره {formatNumber(fold.fold)}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {chartSample.length > 0 ? (
+                <View style={styles.chart}>
+                  {chartSample.map((point, index) => {
+                    const height = equityRange > 0 ? 14 + ((point.equity - minEquity) / equityRange) * 96 : 55;
+                    return <View key={String(point.fold) + "-" + point.timestamp + "-" + index} style={[styles.chartBar, { height }]} />;
+                  })}
+                </View>
+              ) : <Text style={styles.hint}>برای این پنجره داده‌ای جهت نمایش وجود ندارد.</Text>}
+              <View style={styles.chartLabels}>
+                <Text style={styles.hint}>کمینه: {formatNumber(minEquity)}</Text>
+                <Text style={styles.hint}>بیشینه: {formatNumber(maxEquity)}</Text>
+              </View>
+            </View>
             {walkForward.folds.map((fold) => (
               <View key={fold.fold} style={styles.comparisonCard}>
                 <Text style={styles.panelText}>پنجره {formatNumber(fold.fold)} · {fold.status === "evaluated" ? "ارزیابی شد" : "بدون معامله آموزشی"}</Text>
@@ -370,6 +411,14 @@ const styles = StyleSheet.create({
   rank: { color: "#65d6c4", fontSize: 17, fontWeight: "800" },
   comparisonStats: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 },
   comparisonValue: { color: "#b8c8da", fontSize: 12 },
+  chartControls: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  chartChip: { borderColor: "#304158", borderWidth: 1, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
+  chartChipActive: { backgroundColor: "#1c514d", borderColor: "#65d6c4" },
+  chartChipText: { color: "#9eacc0", fontSize: 11 },
+  chartChipTextActive: { color: "#d8fff7", fontWeight: "700" },
+  chart: { height: 126, flexDirection: "row", alignItems: "flex-end", gap: 2, paddingTop: 8, borderBottomColor: "#304158", borderBottomWidth: 1 },
+  chartBar: { flex: 1, minWidth: 2, backgroundColor: "#65d6c4", borderTopLeftRadius: 3, borderTopRightRadius: 3, opacity: 0.88 },
+  chartLabels: { flexDirection: "row", justifyContent: "space-between" },
   statusText: { color: "#b8c8da", textAlign: "right", lineHeight: 22 },
   warningText: { color: "#f0c98c", textAlign: "right", lineHeight: 22 },
   footer: { color: "#77869a", textAlign: "center", fontSize: 11, marginTop: 20, marginBottom: 24 }
