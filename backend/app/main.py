@@ -305,9 +305,11 @@ def scan_configured_market(
     max_symbols: int = 50,
     limit: int = 500,
     max_age_seconds: int = 604800,
-    lookback: int = 60,
+    lookback: int | None = None,
 ):
     """Fetch and scan only the provider's explicitly configured symbol universe."""
+    if lookback is None:
+        lookback = min(60, limit)
     if market not in {"all", "tse", "farabourse"}:
         raise HTTPException(status_code=422, detail="market must be all, tse, or farabourse")
     if not 1 <= max_symbols <= 100:
