@@ -80,3 +80,7 @@ A bounded scan route is now available:
 
 It reads the configured symbol universe from the selected provider, requests daily candles for at most 100 symbols per call (default 50), and reuses the existing stale-data and minimum-history checks before ranking candidates. Per-symbol upstream failures are reported separately instead of being silently treated as valid data. The response remains `data_status=provider_reported`, `provider_verified=false`, and `coverage=configured_universe_only`; it reports when the configured list was truncated by the request cap. This is not a full-market scanner and is not a live-connectivity verification. Default CI uses deterministic fake providers only.
 
+
+## Scanner ranking update (2026-12-31)
+
+The provider-backed scan now orders candidates by action group: `buy_watch` first, `hold` second, and `sell_watch` third. Within bullish and bearish groups, stronger directional scores are prioritized; neutral candidates are ordered by absolute score. A 1-based rank is included for each candidate. This is a screening order only, not a trade recommendation or a claim of predictive performance. Deterministic tests cover bullish-versus-bearish ordering.
