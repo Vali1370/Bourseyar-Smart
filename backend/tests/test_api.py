@@ -186,7 +186,7 @@ def test_provider_backed_scan_uses_only_bounded_configured_universe(monkeypatch)
 
     monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
     response = client.post(
-        "/api/v1/market/scan-provider?market=all&max_symbols=1&limit=40"
+        "/api/v1/market/scan-provider?market=all&max_symbols=1&limit=40&lookback=30"
     )
     assert response.status_code == 200
     body = response.json()
@@ -215,7 +215,7 @@ def test_provider_backed_scan_marks_per_symbol_fetch_failure(monkeypatch):
             raise TimeoutError("upstream timeout")
 
     monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
-    response = client.post("/api/v1/market/scan-provider?max_symbols=1&limit=40")
+    response = client.post("/api/v1/market/scan-provider?max_symbols=1&limit=40&lookback=30")
     assert response.status_code == 200
     body = response.json()
     assert body["scan"]["scanned_symbols"] == 0
