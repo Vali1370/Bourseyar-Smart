@@ -5,6 +5,7 @@ from math import isfinite
 from typing import Mapping, Sequence
 
 from app.technical import build_signal
+from app.risk import build_atr_risk_plan
 
 
 def scan_market_snapshot(
@@ -46,6 +47,7 @@ def scan_market_snapshot(
         source = str(item.get("source", "")).strip()
         as_of = item.get("as_of")
         closes = item.get("closes")
+        candles = item.get("candles")
 
         if not source:
             rejected.append({"symbol": symbol, "reason": "missing_source"})
@@ -78,13 +80,21 @@ def scan_market_snapshot(
             rejected.append({"symbol": symbol, "reason": "analysis_failed"})
             continue
 
-        candidates.append({
+        candidate = {
             "symbol": symbol,
             "source": source,
             "as_of": as_of.isoformat(),
             "age_seconds": max(0, int(age)),
             "analysis": result,
-        })
+        }
+        if isinstance(candles, (list, tuple)) and candles:
+            try:
+                candidate["risk_plan"] = build_atr_risk_plan(candles, str(result["action"]))
+            except (TypeError, ValueError, KeyError):
+                candidate["risk_plan"] = {"status": "unavailable", "message": "کندل‌های OHLC برای محاسبه ATR کافی یا معتبر نیستند."}
+        else:
+            candidate["risk_plan"] = {"status": "unavailable", "message": "برای محاسبه ATR، داده کامل OHLC لازم است."}
+        candidates.append(candidate)
 
     # Prioritize actionable bullish watchlists, then neutral candidates, then
     # bearish watchlists. Within each group, rank by signal strength.
