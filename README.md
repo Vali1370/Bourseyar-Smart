@@ -30,7 +30,9 @@ uvicorn app.main:app --reload
 ## API
 
 - `GET /health`
-- `GET /api/v1/market/status`\n- `GET /api/v1/market/provider-status` برای نمایش وضعیت واقعی پیکربندی Provider؛ نام Provider ناشناخته پذیرفته نمی‌شود.
+- `GET /api/v1/market/status`\n- `GET /api/v1/market/provider-status` برای نمایش وضعیت پیکربندی Provider؛ نام Provider ناشناخته پذیرفته نمی‌شود.
+- `GET /api/v1/market/symbols?market=all|tse|farabourse` برای دریافت نمادهای صریحاً تنظیم‌شده از Provider؛ پاسخ `provider_verified: false` دارد و ادعای پوشش کامل بازار نمی‌کند.
+- `GET /api/v1/market/candles/{symbol}?timeframe=1d&limit=500` برای دریافت کندل روزانه از Provider؛ پاسخ به‌صراحت تأیید مستقل داده را ادعا نمی‌کند.
 - `GET /api/v1/watchlist`
 - `POST /api/v1/analysis/indicators`
 - `POST /api/v1/analysis/signal`
@@ -39,6 +41,17 @@ uvicorn app.main:app --reload
 - `POST /api/v1/analysis/breakout` با حداقل ۶ کندل OHLC و پارامتر اختیاری `lookback` (پیش‌فرض ۲۰).
 - `POST /api/v1/market/data-quality` برای سنجش تازگی timestamp و درصد پوشش نمادهای گزارش‌شده توسط منبع؛ پاسخ صریحاً `provider_verified: false` دارد و اعتبار منبع را اثبات نمی‌کند.
 - `POST /api/v1/market/scan` برای اسکن آزمایشی چندنمادی روی سری قیمت‌هایی که فراخواننده ارسال می‌کند؛ داده‌ی نمادهای غایب، قدیمی یا نامعتبر رد می‌شود و این endpoint هنوز خودش به بازار وصل نیست.
+
+## تنظیم Provider آزمایشی
+
+برای اجرای محدود و دستی آداپتور TSETMC، پس از بررسی شرایط استفاده از داده می‌توان در محیط backend این متغیرها را تنظیم کرد:
+
+```dotenv
+MARKET_DATA_PROVIDER=tehran-stocks
+MARKET_SYMBOLS=فولاد,فملی,کگل
+```
+
+این فهرست صرفاً نمونه‌ای از چند نماد است، نه universe کامل بورس و فرابورس. Endpointهای نماد و کندل، داده را با برچسب `provider_reported` و `provider_verified: false` برمی‌گردانند. تا زمان بررسی اتصال واقعی، تازگی و مجوز استفاده، خروجی نباید مبنای معامله واقعی قرار گیرد.
 
 ## قرارداد منبع داده\n\nرابط `app.providers.base.MarketDataProvider` دو عملیات `list_symbols` و `get_candles` را تعریف می‌کند. برای فعال‌سازی داده‌ی زنده باید یک adapter واقعی و مجاز مطابق این قرارداد پیاده‌سازی و تست شود. مقدار `MARKET_DATA_PROVIDER` تا آن زمان باید `unconfigured` یا `demo` باقی بماند؛ نام‌های ناشناخته رد می‌شوند و هیچ adapter فرضی وجود ندارد.\n\n## محدودیت‌ها
 
