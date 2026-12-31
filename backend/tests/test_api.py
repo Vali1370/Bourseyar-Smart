@@ -239,3 +239,33 @@ def test_provider_backed_scan_rejects_invalid_limits():
     response = client.post("/api/v1/market/scan-provider?max_symbols=101")
     assert response.status_code == 422
 
+
+
+def test_provider_backed_scan_defaults_lookback_to_requested_limit(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "fake-provider"
+
+        def list_symbols(self, market="all"):
+            return [SimpleNamespace(symbol="AAA")]
+
+        def get_candles(self, symbol, timeframe="1d", limit=500):
+            assert limit == 40
+            now = datetime.now(timezone.utc)
+            return [
+                SimpleNamespace(timestamp=now - timedelta(days=40 - index), close=100.0 + index)
+                for index in range(40)
+            ]
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.post("/api/v1/market/scan-provider?max_symbols=1&limit=40")
+    assert response.status_code == 200
+    assert response.json()["scan"]["scanned_symbols"] == 1
+
+
+def test_provider_backed_scan_rejects_explicit_lookback_above_limit():
+    response = client.post("/api/v1/market/scan-provider?limit=40&lookback=41")
+    assert response.status_code == 422
