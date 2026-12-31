@@ -66,3 +66,54 @@ def test_backtest_supports_each_comparison_strategy(strategy):
 def test_backtest_rejects_unknown_strategy():
     with pytest.raises(ValueError, match="strategy must be"):
         run_backtest(candles_from_closes([100 + (i % 4) for i in range(70)]), strategy="magic")
+
+
+
+def test_walk_forward_selects_on_train_and_evaluates_next_holdout(monkeypatch):
+    from app import backtest
+
+    data = candles_from_closes([100 + (index % 11) for index in range(300)])
+    calls = []
+
+    def fake_run(rows, *, strategy="ema_rsi", **kwargs):
+        calls.append((rows[0]["timestamp"], rows[-1]["timestamp"], strategy, len(rows)))
+        training = len(calls) <= 3
+        returns = {"ema_rsi": 2.0, "macd": 5.0, "rsi_reversal": 3.0}
+        value = returns[strategy] if training else 1.0
+        capital = kwargs["initial_capital"]
+        final = capital * (1 + value / 100)
+        return {
+            "strategy_id": strategy,
+            "metrics": {
+                "trade_count": 1,
+                "total_return_percent": value,
+                "max_drawdown_percent": 1.0,
+            },
+            "trades": [{"net_pnl": final - capital}],
+            "equity_curve": [
+                {"timestamp": rows[0]["timestamp"].isoformat(), "equity": capital},
+                {"timestamp": rows[-1]["timestamp"].isoformat(), "equity": final},
+            ],
+        }
+
+    monkeypatch.setattr(backtest, "run_backtest", fake_run)
+    result = backtest.run_walk_forward(
+        data,
+        train_bars=120,
+        test_bars=90,
+        strategies=("ema_rsi", "macd", "rsi_reversal"),
+    )
+    assert result["evaluated_fold_count"] == 1
+    assert result["folds"][0]["selected_strategy"] == "macd"
+    assert result["folds"][0]["training_end"] < result["folds"][0]["test_start"]
+    assert calls[-1][2] == "macd"
+    assert calls[-1][3] == 90
+    assert result["provider_verified"] is False
+
+
+def test_walk_forward_rejects_overlapping_or_short_windows():
+    data = candles_from_closes([100 + (index % 5) for index in range(240)])
+    with pytest.raises(ValueError, match="step_bars must be"):
+        run_walk_forward(data, train_bars=120, test_bars=90, step_bars=60)
+    with pytest.raises(ValueError, match="train_bars and test_bars"):
+        run_walk_forward(data, train_bars=50, test_bars=90)
