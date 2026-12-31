@@ -98,6 +98,7 @@ class SymbolSeries(BaseModel):
     source: str = Field(min_length=1, max_length=200)
     as_of: datetime
     closes: list[float] = Field(min_length=30, max_length=5000)
+    candles: list[Candle] | None = Field(default=None, min_length=14, max_length=5000)
 
     @field_validator("closes")
     @classmethod
@@ -200,6 +201,7 @@ def scan_market(request: MarketScanRequest):
         "source": item.source,
         "as_of": item.as_of,
         "closes": item.closes,
+        "candles": [candle.model_dump() for candle in item.candles] if item.candles else None,
     } for item in request.series}
     if len(snapshot) != len(request.series):
         raise HTTPException(status_code=422, detail="duplicate symbol series are not allowed")
@@ -349,6 +351,10 @@ def scan_configured_market(
                 "source": provider.name,
                 "as_of": latest.timestamp,
                 "closes": [item.close for item in sorted(candles, key=lambda item: item.timestamp)],
+                "candles": [
+                    {"open": item.open, "high": item.high, "low": item.low, "close": item.close}
+                    for item in sorted(candles, key=lambda item: item.timestamp)
+                ],
             }
         except Exception:
             retrieval_failures.append({"symbol": symbol, "reason": "provider_fetch_failed"})
