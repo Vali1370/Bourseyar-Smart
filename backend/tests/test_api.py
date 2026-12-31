@@ -179,6 +179,7 @@ def test_provider_backed_scan_uses_only_bounded_configured_universe(monkeypatch)
             return [
                 SimpleNamespace(
                     timestamp=now - timedelta(minutes=40 - index),
+                    open=99.5 + index, high=101.0 + index, low=98.0 + index,
                     close=100.0 + index,
                 )
                 for index in range(40)
