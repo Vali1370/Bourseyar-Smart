@@ -86,10 +86,22 @@ def scan_market_snapshot(
             "analysis": result,
         })
 
+    # Prioritize actionable bullish watchlists, then neutral candidates, then
+    # bearish watchlists. Within each group, rank by signal strength.
+    action_priority = {"buy_watch": 0, "hold": 1, "sell_watch": 2}
     candidates.sort(
-        key=lambda item: abs(int(item["analysis"]["score"])),
-        reverse=True,
+        key=lambda item: (
+            action_priority.get(str(item["analysis"]["action"]), 3),
+            -int(item["analysis"]["score"])
+            if item["analysis"]["action"] == "buy_watch"
+            else int(item["analysis"]["score"])
+            if item["analysis"]["action"] == "sell_watch"
+            else -abs(int(item["analysis"]["score"])),
+        )
     )
+    for rank, candidate in enumerate(candidates, start=1):
+        candidate["rank"] = rank
+
     return {
         "data_status": "demo",
         "provider_verified": False,
