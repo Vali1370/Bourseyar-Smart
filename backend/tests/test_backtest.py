@@ -72,7 +72,7 @@ def test_backtest_rejects_unknown_strategy():
 def test_walk_forward_selects_on_train_and_evaluates_next_holdout(monkeypatch):
     from app import backtest
 
-    data = candles_from_closes([100 + (index % 11) for index in range(300)])
+    data = candles_from_closes([100 + (index % 11) for index in range(210)])
     calls = []
 
     def fake_run(rows, *, strategy="ema_rsi", **kwargs):
