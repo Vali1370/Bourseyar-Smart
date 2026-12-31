@@ -271,3 +271,42 @@ def test_provider_backed_scan_defaults_lookback_to_requested_limit(monkeypatch):
 def test_provider_backed_scan_rejects_explicit_lookback_above_limit():
     response = client.post("/api/v1/market/scan-provider?limit=40&lookback=41")
     assert response.status_code == 422
+
+def test_backtest_api_accepts_timezone_aware_historical_candles():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    closes = [100 + (i % 5) for i in range(65)]
+    for index, close in enumerate(closes):
+        candles.append({
+            "timestamp": (start + timedelta(days=index)).isoformat(),
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": 1000,
+        })
+    response = client.post("/api/v1/backtest/run", json={"candles": candles})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data_status"] == "user_supplied_historical"
+    assert body["provider_verified"] is False
+    assert body["metrics"]["initial_capital"] == 100_000_000
+    assert body["assumptions"]["short_selling"] is False
+
+
+def test_backtest_api_rejects_naive_timestamps():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    for index in range(60):
+        price = 100 + index
+        candles.append({
+            "timestamp": (start + timedelta(days=index)).isoformat(),
+            "open": price, "high": price + 1, "low": price - 1, "close": price,
+        })
+    candles[4]["timestamp"] = "2025-01-05T00:00:00"
+    response = client.post("/api/v1/backtest/run", json={"candles": candles})
+    assert response.status_code == 422
