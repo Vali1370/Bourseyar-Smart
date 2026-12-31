@@ -97,7 +97,7 @@ export default function App() {
   };
 
   const runWalkForwardBacktest = async () => {
-    const base = apiUrl.trim().replace(/\\/+$/, "");
+    const base = apiUrl.trim().replace(/\/+$/, "");
     const ticker = symbol.trim();
     const train = Number(trainBars);
     const test = Number(testBars);
