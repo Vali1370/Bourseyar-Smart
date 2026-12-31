@@ -154,3 +154,88 @@ def test_market_provider_endpoints_fail_closed_when_provider_is_unconfigured(mon
     monkeypatch.setattr(main, "get_market_data_provider", unavailable)
     assert client.get("/api/v1/market/symbols").status_code == 503
     assert client.get("/api/v1/market/candles/فولاد").status_code == 503
+
+
+def test_provider_backed_scan_uses_only_bounded_configured_universe(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "fake-provider"
+
+        def list_symbols(self, market="all"):
+            assert market == "all"
+            return [
+                SimpleNamespace(symbol="AAA"),
+                SimpleNamespace(symbol="BBB"),
+            ]
+
+        def get_candles(self, symbol, timeframe="1d", limit=500):
+            assert symbol == "AAA"
+            assert timeframe == "1d"
+            assert limit == 40
+            now = datetime.now(timezone.utc)
+            return [
+                SimpleNamespace(
+                    timestamp=now - timedelta(minutes=40 - index),
+                    close=100.0 + index,
+                )
+                for index in range(40)
+            ]
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.post(
+        "/api/v1/market/scan-provider?market=all&max_symbols=1&limit=40"
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "fake-provider"
+    assert body["data_status"] == "provider_reported"
+    assert body["provider_verified"] is False
+    assert body["coverage"] == "configured_universe_only"
+    assert body["configured_symbols_available"] == 2
+    assert body["symbols_selected"] == 1
+    assert body["symbol_limit_reached"] is True
+    assert body["scan"]["scanned_symbols"] == 1
+    assert body["scan"]["candidates"][0]["symbol"] == "AAA"
+
+
+def test_provider_backed_scan_marks_per_symbol_fetch_failure(monkeypatch):
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "fake-provider"
+
+        def list_symbols(self, market="all"):
+            return [SimpleNamespace(symbol="AAA")]
+
+        def get_candles(self, symbol, timeframe="1d", limit=500):
+            raise TimeoutError("upstream timeout")
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.post("/api/v1/market/scan-provider?max_symbols=1&limit=40")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scan"]["scanned_symbols"] == 0
+    assert body["retrieval_failures"] == [
+        {"symbol": "AAA", "reason": "provider_fetch_failed"}
+    ]
+
+
+def test_provider_backed_scan_fails_closed_when_provider_is_unconfigured(monkeypatch):
+    from app import main
+
+    def unavailable():
+        raise main.ProviderNotConfiguredError("provider not configured")
+
+    monkeypatch.setattr(main, "get_market_data_provider", unavailable)
+    response = client.post("/api/v1/market/scan-provider")
+    assert response.status_code == 503
+
+
+def test_provider_backed_scan_rejects_invalid_limits():
+    response = client.post("/api/v1/market/scan-provider?max_symbols=101")
+    assert response.status_code == 422
+
