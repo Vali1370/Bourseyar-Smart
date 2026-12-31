@@ -29,6 +29,7 @@ type BacktestResult = {
   metrics: BacktestMetrics;
   warning: string;
 };
+type StrategyComparison = { strategy_id: string; strategy: string; metrics: BacktestMetrics };
 
 const formatNumber = (value: number) =>
   new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 }).format(value);
@@ -47,6 +48,34 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("برای شروع، آدرس سرور و نماد را بررسی کنید.");
   const [result, setResult] = useState<BacktestResult | null>(null);
+  const [comparison, setComparison] = useState<StrategyComparison[]>([]);
+
+
+  const runStrategyComparison = async () => {
+    const base = apiUrl.trim().replace(/\\/+$/, "");
+    const ticker = symbol.trim();
+    if (!base || !ticker) { setMessage("آدرس API و نماد را وارد کنید."); return; }
+    setBusy(true);
+    setComparison([]);
+    setMessage("در حال دریافت تاریخچه برای مقایسه سه استراتژی...");
+    try {
+      const historyResponse = await fetch(`${base}/api/v1/market/candles/${encodeURIComponent(ticker)}?timeframe=1d&limit=500`);
+      const historyBody = await historyResponse.json();
+      if (!historyResponse.ok) throw new Error(typeof historyBody.detail === "string" ? historyBody.detail : "دریافت تاریخچه ناموفق بود.");
+      if (!Array.isArray(historyBody.candles) || historyBody.candles.length < 60) throw new Error("برای مقایسه حداقل ۶۰ کندل روزانه معتبر لازم است.");
+      const response = await fetch(`${base}/api/v1/backtest/compare`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candles: historyBody.candles, initial_capital: 100000000, risk_per_trade: 0.01, max_position_fraction: 0.95, fee_bps: 0.5, slippage_bps: 5, atr_period: 14, stop_atr_multiple: 1.5, reward_risk_multiple: 2 }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "مقایسه استراتژی‌ها ناموفق بود.");
+      setComparison(body.results as StrategyComparison[]);
+      setMessage(`مقایسه ${body.comparison_count} استراتژی برای ${ticker} با ${formatNumber(historyBody.candles.length)} کندل انجام شد.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "خطای ناشناخته در ارتباط با سرور.");
+    } finally { setBusy(false); }
+  };
 
   const runHistoricalBacktest = async () => {
     const base = apiUrl.trim().replace(/\/+$/, "");
@@ -156,8 +185,33 @@ export default function App() {
           >
             {busy ? <ActivityIndicator color="#07131d" /> : <Text style={styles.buttonText}>اجرای بک‌تست</Text>}
           </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={runStrategyComparison} style={[styles.secondaryButton, busy && styles.buttonDisabled]}>
+            {busy ? <ActivityIndicator color="#65d6c4" /> : <Text style={styles.secondaryButtonText}>مقایسه سه استراتژی</Text>}
+          </TouchableOpacity>
           <Text style={styles.statusText}>{message}</Text>
         </View>
+
+
+        {comparison.length > 0 && (
+          <>
+            <Text style={styles.section}>رتبه‌بندی استراتژی‌ها</Text>
+            {comparison.map((item, index) => (
+              <View key={item.strategy_id} style={styles.comparisonCard}>
+                <View style={styles.comparisonHeader}>
+                  <Text style={styles.rank}>#{formatNumber(index + 1)}</Text>
+                  <Text style={styles.panelText}>{item.strategy}</Text>
+                </View>
+                <View style={styles.comparisonStats}>
+                  <Text style={styles.comparisonValue}>بازده: {formatNumber(item.metrics.total_return_percent)}٪</Text>
+                  <Text style={styles.comparisonValue}>افت سرمایه: {formatNumber(item.metrics.max_drawdown_percent)}٪</Text>
+                  <Text style={styles.comparisonValue}>نرخ برد: {formatNumber(item.metrics.win_rate_percent)}٪</Text>
+                  <Text style={styles.comparisonValue}>معاملات: {formatNumber(item.metrics.trade_count)}</Text>
+                </View>
+              </View>
+            ))}
+            <Text style={styles.hint}>رتبه‌بندی بر اساس بازده خالص و سپس افت سرمایه کمتر است؛ رتبه اول تضمین‌کننده آینده نیست.</Text>
+          </>
+        )}
 
         {result && (
           <>
@@ -212,6 +266,13 @@ const styles = StyleSheet.create({
   button: { backgroundColor: "#65d6c4", borderRadius: 11, padding: 14, alignItems: "center", justifyContent: "center", minHeight: 48 },
   buttonDisabled: { opacity: 0.55 },
   buttonText: { color: "#07131d", fontWeight: "800", fontSize: 15 },
+  secondaryButton: { borderColor: "#65d6c4", borderWidth: 1, borderRadius: 11, padding: 14, alignItems: "center", justifyContent: "center", minHeight: 48 },
+  secondaryButtonText: { color: "#65d6c4", fontWeight: "800", fontSize: 15 },
+  comparisonCard: { backgroundColor: "#151f30", borderRadius: 14, padding: 15, gap: 12 },
+  comparisonHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  rank: { color: "#65d6c4", fontSize: 17, fontWeight: "800" },
+  comparisonStats: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 },
+  comparisonValue: { color: "#b8c8da", fontSize: 12 },
   statusText: { color: "#b8c8da", textAlign: "right", lineHeight: 22 },
   warningText: { color: "#f0c98c", textAlign: "right", lineHeight: 22 },
   footer: { color: "#77869a", textAlign: "center", fontSize: 11, marginTop: 20, marginBottom: 24 }
