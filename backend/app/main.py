@@ -9,7 +9,7 @@ from app.price_action import analyze_candles
 from app.structure import analyze_breakout, analyze_multi_timeframe
 from app.data_quality import assess_data_quality
 from app.market_scanner import scan_market_snapshot
-from app.backtest import run_backtest
+from app.backtest import run_backtest, run_walk_forward
 from app.providers.factory import get_market_data_provider
 from app.providers.base import ProviderNotConfiguredError
 
@@ -93,6 +93,29 @@ class BacktestRequest(BaseModel):
         return self
 
 
+class WalkForwardRequest(BacktestRequest):
+    train_bars: int = Field(default=120, ge=60, le=5000)
+    test_bars: int = Field(default=90, ge=60, le=5000)
+    step_bars: int | None = Field(default=None, ge=60, le=5000)
+    strategies: list[str] = Field(
+        default_factory=lambda: ["ema_rsi", "macd", "rsi_reversal"],
+        min_length=1,
+        max_length=3,
+    )
+
+    @model_validator(mode="after")
+    def validate_walk_forward_windows(self):
+        step = self.test_bars if self.step_bars is None else self.step_bars
+        if step < self.test_bars:
+            raise ValueError("step_bars must be greater than or equal to test_bars to avoid overlapping test windows")
+        allowed = {"ema_rsi", "macd", "rsi_reversal"}
+        if len(set(self.strategies)) != len(self.strategies) or any(item not in allowed for item in self.strategies):
+            raise ValueError("strategies must be unique supported strategy ids")
+        if len(self.candles) < self.train_bars + self.test_bars:
+            raise ValueError("candles must contain at least train_bars + test_bars rows")
+        return self
+
+
 class MultiTimeframeRequest(BaseModel):
     daily: list[float] | None = Field(default=None, min_length=30, max_length=5000)
     weekly: list[float] | None = Field(default=None, min_length=30, max_length=5000)
@@ -159,6 +182,30 @@ def run_historical_backtest(request: BacktestRequest):
         return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.post("/api/v1/backtest/walk-forward")
+def walk_forward_backtest(request: WalkForwardRequest):
+    try:
+        result = run_walk_forward(
+            [item.model_dump() for item in request.candles],
+            train_bars=request.train_bars,
+            test_bars=request.test_bars,
+            step_bars=request.step_bars,
+            initial_capital=request.initial_capital,
+            risk_per_trade=request.risk_per_trade,
+            max_position_fraction=request.max_position_fraction,
+            fee_bps=request.fee_bps,
+            slippage_bps=request.slippage_bps,
+            atr_period=request.atr_period,
+            stop_atr_multiple=request.stop_atr_multiple,
+            reward_risk_multiple=request.reward_risk_multiple,
+            strategies=request.strategies,
+        )
+        result["as_of"] = datetime.now(timezone.utc).isoformat()
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 @app.post("/api/v1/backtest/compare")
 def compare_historical_strategies(request: BacktestRequest):
