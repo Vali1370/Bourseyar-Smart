@@ -84,3 +84,7 @@ It reads the configured symbol universe from the selected provider, requests dai
 ## Scanner ranking update (2026-12-31)
 
 The provider-backed scan now orders candidates by action group: `buy_watch` first, `hold` second, and `sell_watch` third. Within bullish and bearish groups, stronger directional scores are prioritized; neutral candidates are ordered by absolute score. A 1-based rank is included for each candidate. This is a screening order only, not a trade recommendation or a claim of predictive performance. Deterministic tests cover bullish-versus-bearish ordering.
+
+## ATR risk-plan update (2026-12-31)
+
+The scan pipeline now passes validated OHLC candles into an ATR(14) risk-plan helper. It uses true range (including gaps versus the previous close), a default 1.5 ATR stop distance, and a 2:1 illustrative reward-to-risk target. Bullish and bearish watch actions receive directionally mirrored scenarios; neutral actions receive no entry/exit plan. If OHLC is absent or invalid, the plan is marked unavailable rather than inferred from close-only data. These are educational levels and do not model fees, queues, gaps, liquidity, or slippage. Deterministic unit and scanner-integration tests cover the calculation and fail-closed behavior.
