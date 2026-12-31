@@ -257,3 +257,146 @@ def run_backtest(
         "equity_curve": equity_curve,
         "warning": "بک‌تست روی داده ورودی است؛ کیفیت/کامل‌بودن داده، محدودیت دامنه نوسان، صف، توقف نماد و بازماندگی نمادها مستقل تأیید نشده است. نتایج گذشته تضمین‌کننده آینده نیست.",
     }
+
+
+
+def run_walk_forward(
+    candles: Sequence[Mapping[str, object]],
+    *,
+    train_bars: int = 120,
+    test_bars: int = 90,
+    step_bars: int | None = None,
+    initial_capital: float = 100_000_000,
+    risk_per_trade: float = 0.01,
+    max_position_fraction: float = 0.95,
+    fee_bps: float = 0.5,
+    slippage_bps: float = 5.0,
+    atr_period: int = 14,
+    stop_atr_multiple: float = 1.5,
+    reward_risk_multiple: float = 2.0,
+    strategies: Sequence[str] = ("ema_rsi", "macd", "rsi_reversal"),
+) -> dict[str, object]:
+    """Select on each training window, then evaluate only on the following holdout."""
+    data = _validate_candles(candles)
+    step = test_bars if step_bars is None else step_bars
+    if train_bars < 60 or test_bars < 60 or step < test_bars:
+        raise ValueError("train_bars and test_bars must be >= 60; step_bars must be >= test_bars")
+    allowed = {"ema_rsi", "macd", "rsi_reversal"}
+    selected_strategies = tuple(dict.fromkeys(strategies))
+    if not selected_strategies or any(item not in allowed for item in selected_strategies):
+        raise ValueError("strategies must contain one or more supported strategy ids")
+    if len(data) < train_bars + test_bars:
+        raise ValueError("not enough candles for one training and out-of-sample window")
+
+    common = {
+        "initial_capital": initial_capital,
+        "risk_per_trade": risk_per_trade,
+        "max_position_fraction": max_position_fraction,
+        "fee_bps": fee_bps,
+        "slippage_bps": slippage_bps,
+        "atr_period": atr_period,
+        "stop_atr_multiple": stop_atr_multiple,
+        "reward_risk_multiple": reward_risk_multiple,
+    }
+    folds: list[dict[str, object]] = []
+    stitched_equity: list[dict[str, object]] = []
+    aggregate_trades: list[dict[str, object]] = []
+    compounded_capital = float(initial_capital)
+    cursor = 0
+
+    while cursor + train_bars + test_bars <= len(data):
+        train = data[cursor:cursor + train_bars]
+        test_start = cursor + train_bars
+        test = data[test_start:test_start + test_bars]
+        training_results = [
+            run_backtest(train, strategy=strategy, **common)
+            for strategy in selected_strategies
+        ]
+        eligible = [item for item in training_results if item["metrics"]["trade_count"] > 0]
+        if not eligible:
+            folds.append({
+                "fold": len(folds) + 1,
+                "training_start": train[0]["timestamp"].isoformat(),
+                "training_end": train[-1]["timestamp"].isoformat(),
+                "test_start": test[0]["timestamp"].isoformat(),
+                "test_end": test[-1]["timestamp"].isoformat(),
+                "selected_strategy": None,
+                "status": "no_training_trades",
+            })
+            cursor += step
+            continue
+
+        winner = max(
+            eligible,
+            key=lambda item: (
+                item["metrics"]["total_return_percent"],
+                -item["metrics"]["max_drawdown_percent"],
+                item["metrics"]["trade_count"],
+            ),
+        )
+        test_result = run_backtest(test, strategy=winner["strategy_id"], **common)
+        fold_start_capital = compounded_capital
+        fold_final = fold_start_capital * (
+            1 + float(test_result["metrics"]["total_return_percent"]) / 100
+        )
+        for point in test_result["equity_curve"]:
+            stitched_equity.append({
+                "timestamp": point["timestamp"],
+                "equity": round(
+                    fold_start_capital * float(point["equity"]) / initial_capital, 4
+                ),
+                "fold": len(folds) + 1,
+            })
+        for trade in test_result["trades"]:
+            copied = dict(trade)
+            copied["fold"] = len(folds) + 1
+            copied["strategy_id"] = winner["strategy_id"]
+            aggregate_trades.append(copied)
+        folds.append({
+            "fold": len(folds) + 1,
+            "training_start": train[0]["timestamp"].isoformat(),
+            "training_end": train[-1]["timestamp"].isoformat(),
+            "test_start": test[0]["timestamp"].isoformat(),
+            "test_end": test[-1]["timestamp"].isoformat(),
+            "selected_strategy": winner["strategy_id"],
+            "training_metrics": winner["metrics"],
+            "out_of_sample_metrics": test_result["metrics"],
+            "status": "evaluated",
+        })
+        compounded_capital = fold_final
+        cursor += step
+
+    evaluated = [item for item in folds if item["status"] == "evaluated"]
+    if not evaluated:
+        raise ValueError("no walk-forward fold had a strategy with training trades")
+    pnls = [float(item["net_pnl"]) for item in aggregate_trades]
+    wins = [value for value in pnls if value > 0]
+    losses = [value for value in pnls if value < 0]
+    gross_profit = sum(wins)
+    gross_loss = abs(sum(losses))
+    return {
+        "data_status": "user_supplied_historical",
+        "provider_verified": False,
+        "method": "rolling_train_select_then_non_overlapping_out_of_sample_test",
+        "selection_rule": "highest training net return; lower training drawdown and more trades break ties",
+        "train_bars": train_bars,
+        "test_bars": test_bars,
+        "step_bars": step,
+        "strategies_considered": list(selected_strategies),
+        "fold_count": len(folds),
+        "evaluated_fold_count": len(evaluated),
+        "skipped_fold_count": len(folds) - len(evaluated),
+        "metrics": {
+            "initial_capital": round(initial_capital, 4),
+            "final_equity": round(compounded_capital, 4),
+            "total_return_percent": round((compounded_capital / initial_capital - 1) * 100, 4),
+            "trade_count": len(aggregate_trades),
+            "win_rate_percent": round(len(wins) / len(pnls) * 100, 4) if pnls else 0,
+            "profit_factor": round(gross_profit / gross_loss, 4) if gross_loss else (None if not gross_profit else "infinite"),
+            "max_drawdown_percent": _equity_metrics(stitched_equity) if stitched_equity else 0,
+        },
+        "folds": folds,
+        "trades": aggregate_trades,
+        "equity_curve": stitched_equity,
+        "warning": "Walk-forward فقط یک آزمون تاریخی خارج از نمونه است. هر پنجره آزمون مستقل اجرا و بازده پنجره‌ها به‌صورت مرکب زنجیره شده است؛ ۶۰ کندل ابتدایی هر پنجره آزمون برای گرم‌شدن اندیکاتورها داخل همان پنجره استفاده می‌شود. داده ورودی و منبع آن مستقلاً تأیید نشده و هزینه‌ها/محدودیت‌های واقعی بازار ممکن است کامل مدل نشده باشند. نتیجه تضمین‌کننده آینده نیست.",
+    }
