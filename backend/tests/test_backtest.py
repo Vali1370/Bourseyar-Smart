@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.backtest import run_backtest
+from app.backtest import run_backtest, run_walk_forward
 
 
 def candles_from_closes(closes):
