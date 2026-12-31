@@ -10,6 +10,7 @@ from app.structure import analyze_breakout, analyze_multi_timeframe
 from app.data_quality import assess_data_quality
 from app.market_scanner import scan_market_snapshot
 from app.providers.factory import get_market_data_provider
+from app.providers.base import ProviderNotConfiguredError
 
 app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.5.0")
 
@@ -238,3 +239,62 @@ def market_provider_status():
             "message": "آداپتور نصب شده اما MARKET_SYMBOLS خالی است؛ پوشش کامل بازار نیز هنوز تأیید نشده است.",
         }
     return {"configured": True, "provider": provider.name, "data_status": "provider_configured"}
+
+
+@app.get("/api/v1/market/symbols")
+def market_symbols(market: str = "all"):
+    try:
+        provider = get_market_data_provider()
+        symbols = provider.list_symbols(market=market)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="منبع داده نمادها پاسخ معتبر نداد.") from exc
+    return {
+        "provider": provider.name,
+        "data_status": "provider_reported",
+        "provider_verified": False,
+        "coverage": "configured_universe_only",
+        "symbols": [
+            {"symbol": item.symbol, "name": item.name, "market": item.market}
+            for item in symbols
+        ],
+        "count": len(symbols),
+        "warning": "این فهرست فقط نمادهای تنظیم‌شده را پوشش می‌دهد و پوشش کامل بورس و فرابورس تأیید نشده است.",
+    }
+
+
+@app.get("/api/v1/market/candles/{symbol}")
+def market_candles(symbol: str, timeframe: str = "1d", limit: int = 500):
+    try:
+        provider = get_market_data_provider()
+        candles = provider.get_candles(symbol=symbol, timeframe=timeframe, limit=limit)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="دریافت کندل از منبع داده ناموفق بود.") from exc
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "provider": provider.name,
+        "data_status": "provider_reported",
+        "provider_verified": False,
+        "as_of": candles[-1].timestamp.isoformat() if candles else None,
+        "candles": [
+            {
+                "timestamp": item.timestamp.isoformat(),
+                "open": item.open,
+                "high": item.high,
+                "low": item.low,
+                "close": item.close,
+                "volume": item.volume,
+            }
+            for item in candles
+        ],
+        "count": len(candles),
+        "warning": "داده از Provider دریافت شده اما صحت مستقل منبع و پوشش بازار تأیید نشده است.",
+    }
