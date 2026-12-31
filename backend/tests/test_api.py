@@ -336,6 +336,7 @@ def test_strategy_comparison_endpoint_compares_three_methods_on_same_history():
 
 
 def test_walk_forward_api_returns_out_of_sample_fold_details(monkeypatch):
+    from datetime import datetime, timedelta, timezone
     from app import main
 
     def fake_walk_forward(candles, **kwargs):
@@ -371,6 +372,7 @@ def test_walk_forward_api_returns_out_of_sample_fold_details(monkeypatch):
 
 
 def test_walk_forward_api_rejects_overlapping_test_windows():
+    from datetime import datetime, timedelta, timezone
     start = datetime(2025, 1, 1, tzinfo=timezone.utc)
     candles = []
     for index in range(240):
