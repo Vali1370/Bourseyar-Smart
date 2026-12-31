@@ -74,8 +74,6 @@ def run_backtest(
         raise ValueError("ATR and reward/risk parameters must be positive")
 
     closes = [float(x["close"]) for x in data]
-    highs = [float(x["high"]) for x in data]
-    lows = [float(x["low"]) for x in data]
     fast = ema(closes, 12)
     slow = ema(closes, 26)
     rsi_values = rsi(closes, 14)
@@ -97,7 +95,7 @@ def run_backtest(
     entry_time: datetime | None = None
     entry_fee = 0.0
     pending_bearish_exit = False
-    trades: list[dict[str, object]] =
+    trades: list[dict[str, object]] = []
     equity_curve: list[dict[str, object]] = []
     slip = slippage_bps / 10_000
     fee = fee_bps / 10_000
