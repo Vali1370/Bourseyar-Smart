@@ -83,3 +83,14 @@ MARKET_SYMBOLS=فولاد,فملی,کگل
 - Fees and slippage are configurable in basis points per side. Position size is bounded by risk-per-trade and maximum capital allocation.
 - Results include individual trades, equity curve, net return, win rate, profit factor, and maximum drawdown.
 - The endpoint only backtests candles supplied in the request. It does not yet fetch historical TSETMC data, model corporate actions, exchange price limits, queues, halts, or survivorship bias. Historical performance does not predict future results.
+
+
+### مقایسه استراتژی‌های تاریخی
+
+- `POST /api/v1/backtest/compare` سه استراتژی را روی دقیقاً همان کندل‌های ورودی اجرا می‌کند:
+  1. EMA12/EMA26 همراه فیلتر RSI14؛ خروج با تقاطع نزولی EMA.
+  2. تقاطع صعودی/نزولی MACD(12,26,9).
+  3. بازگشت RSI14 از زیر ۳۰ به بالای ۳۰؛ خروج در RSI برابر یا بالاتر از ۶۵.
+- هر سه روش long-only هستند و تنظیمات سرمایه، ریسک، ATR، کارمزد و لغزش مشترک دارند.
+- رتبه‌بندی ابتدا بر اساس بازده خالص و در تساوی بر اساس افت سرمایه کمتر است؛ تعداد معاملات نیز نمایش داده می‌شود.
+- این مقایسه برای غربال اولیه است، نه انتخاب خودکار استراتژی برنده. برای ارزیابی معتبرتر باید داده تعدیل‌شده، هزینه‌های واقعی، دوره خارج از نمونه و آزمون walk-forward اضافه شوند.
