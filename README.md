@@ -73,3 +73,13 @@ MARKET_SYMBOLS=فولاد,فملی,کگل
 - نسبت پاداش به ریسک پیش‌فرض ۲ به ۱ است. در حالت `hold` برنامه ورود/خروج ساخته نمی‌شود.
 - اگر OHLC کامل در دسترس نباشد، `risk_plan.status=unavailable` گزارش می‌شود؛ قیمت‌های close به‌تنهایی برای ساخت ATR جعل نمی‌شوند.
 - این سطوح آموزشی‌اند و کارمزد، صف، شکاف قیمت، نقدشوندگی و لغزش را مدل نمی‌کنند.
+
+
+### Historical backtesting (experimental)
+
+- `POST /api/v1/backtest/run` accepts at least 60 OHLC candles with timezone-aware, strictly increasing timestamps.
+- The first strategy is long-only: bullish EMA12/EMA26 crossover with RSI14 between 50 and 68. It does not short-sell.
+- Signals are evaluated at candle close and entries execute at the next candle open. ATR-based stop and target levels are used; if both are touched in one candle, the stop is assumed first.
+- Fees and slippage are configurable in basis points per side. Position size is bounded by risk-per-trade and maximum capital allocation.
+- Results include individual trades, equity curve, net return, win rate, profit factor, and maximum drawdown.
+- The endpoint only backtests candles supplied in the request. It does not yet fetch historical TSETMC data, model corporate actions, exchange price limits, queues, halts, or survivorship bias. Historical performance does not predict future results.
