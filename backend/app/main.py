@@ -160,6 +160,53 @@ def run_historical_backtest(request: BacktestRequest):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+@app.post("/api/v1/backtest/compare")
+def compare_historical_strategies(request: BacktestRequest):
+    strategies = ("ema_rsi", "macd", "rsi_reversal")
+    results = []
+    try:
+        candles = [item.model_dump() for item in request.candles]
+        for strategy in strategies:
+            result = run_backtest(
+                candles,
+                initial_capital=request.initial_capital,
+                risk_per_trade=request.risk_per_trade,
+                max_position_fraction=request.max_position_fraction,
+                fee_bps=request.fee_bps,
+                slippage_bps=request.slippage_bps,
+                atr_period=request.atr_period,
+                stop_atr_multiple=request.stop_atr_multiple,
+                reward_risk_multiple=request.reward_risk_multiple,
+                strategy=strategy,
+            )
+            results.append({
+                "strategy_id": result["strategy_id"],
+                "strategy": result["strategy"],
+                "metrics": result["metrics"],
+                "trade_count": result["metrics"]["trade_count"],
+                "data_status": result["data_status"],
+                "provider_verified": result["provider_verified"],
+            })
+        results.sort(
+            key=lambda item: (
+                item["metrics"]["total_return_percent"],
+                -item["metrics"]["max_drawdown_percent"],
+            ),
+            reverse=True,
+        )
+        return {
+            "data_status": "user_supplied_historical",
+            "provider_verified": False,
+            "comparison_count": len(results),
+            "ranking_basis": "net total return descending; lower drawdown breaks ties",
+            "results": results,
+            "warning": "مقایسه فقط روی تاریخچه ورودی است؛ هزینه‌ها و محدودیت‌های واقعی بازار ممکن است کامل مدل نشده باشند. رتبه بهتر در گذشته تضمین آینده نیست.",
+            "as_of": datetime.now(timezone.utc).isoformat(),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/health", response_model=HealthResponse)
 def health():
     return HealthResponse(status="ok", environment=os.getenv("BOURSEYAR_ENV", "development"), data_mode=os.getenv("MARKET_DATA_PROVIDER", "demo"), timestamp=datetime.now(timezone.utc))
