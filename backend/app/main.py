@@ -9,6 +9,7 @@ from app.price_action import analyze_candles
 from app.structure import analyze_breakout, analyze_multi_timeframe
 from app.data_quality import assess_data_quality
 from app.market_scanner import scan_market_snapshot
+from app.backtest import run_backtest
 from app.providers.factory import get_market_data_provider
 from app.providers.base import ProviderNotConfiguredError
 
@@ -67,6 +68,30 @@ class Candle(BaseModel):
 class CandleAnalysisRequest(BaseModel):
     candles: list[Candle] = Field(min_length=3, max_length=5000)
 
+class BacktestCandle(Candle):
+    timestamp: datetime
+
+
+class BacktestRequest(BaseModel):
+    candles: list[BacktestCandle] = Field(min_length=60, max_length=5000)
+    initial_capital: float = Field(default=100_000_000, gt=0, allow_inf_nan=False)
+    risk_per_trade: float = Field(default=0.01, gt=0, le=0.05, allow_inf_nan=False)
+    max_position_fraction: float = Field(default=0.95, gt=0, le=1, allow_inf_nan=False)
+    fee_bps: float = Field(default=0.5, ge=0, le=500, allow_inf_nan=False)
+    slippage_bps: float = Field(default=5.0, ge=0, le=1000, allow_inf_nan=False)
+    atr_period: int = Field(default=14, ge=2, le=100)
+    stop_atr_multiple: float = Field(default=1.5, gt=0, le=20, allow_inf_nan=False)
+    reward_risk_multiple: float = Field(default=2.0, gt=0, le=20, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_ordered_timestamps(self):
+        stamps = [item.timestamp for item in self.candles]
+        if any(stamp.tzinfo is None or stamp.utcoffset() is None for stamp in stamps):
+            raise ValueError("all timestamps must include a timezone")
+        if any(stamps[i] >= stamps[i + 1] for i in range(len(stamps) - 1)):
+            raise ValueError("timestamps must be strictly increasing")
+        return self
+
 
 class MultiTimeframeRequest(BaseModel):
     daily: list[float] | None = Field(default=None, min_length=30, max_length=5000)
@@ -114,6 +139,26 @@ class MarketScanRequest(BaseModel):
     max_age_seconds: int = Field(default=900, ge=1, le=86400)
     lookback: int = Field(default=60, ge=10, le=5000)
 
+
+
+@app.post("/api/v1/backtest/run")
+def run_historical_backtest(request: BacktestRequest):
+    try:
+        result = run_backtest(
+            [item.model_dump() for item in request.candles],
+            initial_capital=request.initial_capital,
+            risk_per_trade=request.risk_per_trade,
+            max_position_fraction=request.max_position_fraction,
+            fee_bps=request.fee_bps,
+            slippage_bps=request.slippage_bps,
+            atr_period=request.atr_period,
+            stop_atr_multiple=request.stop_atr_multiple,
+            reward_risk_multiple=request.reward_risk_multiple,
+        )
+        result["as_of"] = datetime.now(timezone.utc).isoformat()
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @app.get("/health", response_model=HealthResponse)
 def health():
