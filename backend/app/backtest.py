@@ -105,7 +105,7 @@ def run_backtest(
     fee = fee_bps / 10_000
 
     def close_position(index: int, raw_price: float, reason: str) -> None:
-        nonlocal cash, quantity, entry_price, stop_price, target_price, entry_time, entry_fee
+        nonlocal cash, quantity, entry_price, stop_price, target_price, entry_time, entry_fee, pending_bearish_exit
         fill = raw_price * (1 - slip)
         gross = (fill - entry_price) * quantity
         exit_fee = fill * quantity * fee
@@ -125,6 +125,7 @@ def run_backtest(
         entry_price = stop_price = target_price = 0.0
         entry_time = None
         entry_fee = 0.0
+        pending_bearish_exit = False
 
     for i, bar in enumerate(data):
         # Orders triggered by the previous close execute at this bar's open.
