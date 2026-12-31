@@ -5,7 +5,6 @@ from math import isfinite
 from typing import Mapping, Sequence
 
 from app.indicators import ema, rsi
-from app.risk import average_true_range
 
 
 def _validate_candles(candles: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
@@ -80,10 +79,17 @@ def run_backtest(
     fast = ema(closes, 12)
     slow = ema(closes, 26)
     rsi_values = rsi(closes, 14)
-    # ATR is calculated from bars available at each signal bar; no future bar is included.
+    # Rolling SMA-based ATR; each value uses only bars up to its own index.
+    true_ranges: list[float] = []
+    for i, bar in enumerate(data):
+        high, low = float(bar["high"]), float(bar["low"])
+        previous_close = float(data[i - 1]["close"]) if i else None
+        true_ranges.append(high - low if previous_close is None else max(
+            high - low, abs(high - previous_close), abs(low - previous_close)
+        ))
     atr_values: list[float | None] = [None] * len(data)
     for i in range(atr_period - 1, len(data)):
-        atr_values[i] = average_true_range(data[:i + 1], atr_period)
+        atr_values[i] = sum(true_ranges[i - atr_period + 1:i + 1]) / atr_period
 
     cash = float(initial_capital)
     quantity = 0.0
@@ -118,6 +124,11 @@ def run_backtest(
         entry_fee = 0.0
 
     for i, bar in enumerate(data):
+        # Execute a bearish signal from the prior close at this bar's open.
+        if quantity > 0 and pending_bearish_exit:
+            close_position(i, float(bar["open"]), "ema_bearish")
+            pending_bearish_exit = False
+
         # A position's protective orders are evaluated against this bar's OHLC.
         if quantity > 0:
             op, hi, lo = float(bar["open"]), float(bar["high"]), float(bar["low"])
@@ -131,11 +142,8 @@ def run_backtest(
             elif hi >= target_price:
                 close_position(i, target_price, "target")
             elif i > 0 and fast[i - 1] is not None and slow[i - 1] is not None and fast[i] is not None and slow[i] is not None and fast[i] < slow[i]:
-                # Exit signal is known at this close; execute at the next open below.
-                if i + 1 < len(data):
-                    close_position(i + 1, float(data[i + 1]["open"]), "ema_bearish")
-                else:
-                    close_position(i, float(bar["close"]), "end_of_data")
+                # Signal is known at this close; queue execution for the next bar's open.
+                pending_bearish_exit = True
 
         # Signal on bar i is only eligible for execution at bar i+1 open.
         if quantity == 0 and i + 1 < len(data) and i > 0:
