@@ -200,6 +200,7 @@ def test_provider_backed_scan_uses_only_bounded_configured_universe(monkeypatch)
     assert body["symbol_limit_reached"] is True
     assert body["scan"]["scanned_symbols"] == 1
     assert body["scan"]["candidates"][0]["symbol"] == "AAA"
+    assert body["scan"]["candidates"][0]["risk_plan"]["status"] == "illustrative"
 
 
 def test_provider_backed_scan_marks_per_symbol_fetch_failure(monkeypatch):
@@ -257,7 +258,7 @@ def test_provider_backed_scan_defaults_lookback_to_requested_limit(monkeypatch):
             assert limit == 40
             now = datetime.now(timezone.utc)
             return [
-                SimpleNamespace(timestamp=now - timedelta(days=40 - index), close=100.0 + index)
+                SimpleNamespace(timestamp=now - timedelta(days=40 - index), open=99.5 + index, high=101.0 + index, low=98.0 + index, close=100.0 + index)
                 for index in range(40)
             ]
 
