@@ -13,7 +13,7 @@ def sample_candles(count=15):
 def test_atr_uses_true_range_including_previous_close_gaps():
     candles = sample_candles()
     candles[-1] = {"open": 120.0, "high": 121.0, "low": 119.0, "close": 120.0}
-    # Last true range is 21 because the previous close is 114 and low is 119.
+    # Last true range is 7 because the previous close is 114 and high is 121.
     assert average_true_range(candles, period=14) == pytest.approx((13 * 5.0 + 7.0) / 14)
 
 
