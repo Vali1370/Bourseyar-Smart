@@ -71,3 +71,12 @@ The opt-in adapter is now exposed through two read-only API routes:
 Both routes identify the adapter and return `data_status=provider_reported` with `provider_verified=false`. The symbols route explicitly reports `configured_universe_only`; the API does not imply full-market coverage. Requests fail closed with HTTP 503 when no provider is configured, reject unsupported parameters, and return a gateway error if the upstream request fails.
 
 Deterministic API tests use fake providers. They do not prove live TSETMC connectivity, correctness of upstream data, legal permission to redistribute data, or complete instrument coverage. The existing release gates above remain in force.
+
+## Provider-backed scan update (2026-12-31)
+
+A bounded scan route is now available:
+
+`POST /api/v1/market/scan-provider`
+
+It reads the configured symbol universe from the selected provider, requests daily candles for at most 100 symbols per call (default 50), and reuses the existing stale-data and minimum-history checks before ranking candidates. Per-symbol upstream failures are reported separately instead of being silently treated as valid data. The response remains `data_status=provider_reported`, `provider_verified=false`, and `coverage=configured_universe_only`; it reports when the configured list was truncated by the request cap. This is not a full-market scanner and is not a live-connectivity verification. Default CI uses deterministic fake providers only.
+
