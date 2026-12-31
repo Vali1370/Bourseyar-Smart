@@ -94,3 +94,14 @@ MARKET_SYMBOLS=فولاد,فملی,کگل
 - هر سه روش long-only هستند و تنظیمات سرمایه، ریسک، ATR، کارمزد و لغزش مشترک دارند.
 - رتبه‌بندی ابتدا بر اساس بازده خالص و در تساوی بر اساس افت سرمایه کمتر است؛ تعداد معاملات نیز نمایش داده می‌شود.
 - این مقایسه برای غربال اولیه است، نه انتخاب خودکار استراتژی برنده. برای ارزیابی معتبرتر باید داده تعدیل‌شده، هزینه‌های واقعی، دوره خارج از نمونه و آزمون walk-forward اضافه شوند.
+
+
+
+### Walk-forward backtesting (experimental)
+
+- `POST /api/v1/backtest/walk-forward` selects one of the configured strategies using only each chronological training window, then evaluates that selected strategy on the immediately following, unseen test window.
+- Defaults are 120 training candles, 90 out-of-sample candles, and a 90-candle step. Training and test windows must each contain at least 60 candles; the step cannot be shorter than the test window, preventing overlapping holdout windows.
+- The strategy with the highest training net return is selected; lower training drawdown and then a higher trade count break ties. Folds with no training strategy trades are skipped.
+- Each holdout window is simulated independently with the same starting capital, and its return is compounded into the aggregate equity curve. The first 60 candles inside each test window are available only for indicator warm-up; the strategy can still trade later candles in that test window.
+- The result reports the strategy selected per fold, training and holdout metrics, aggregate out-of-sample return, trades, and drawdown. It uses only candles supplied in the request and never claims provider verification.
+- This remains an experimental historical test, not a guarantee or a recommendation to trade. It does not remove data-quality, survivorship, corporate-action, liquidity, exchange-limit, or execution-model risks.
