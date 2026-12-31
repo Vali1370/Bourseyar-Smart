@@ -96,7 +96,8 @@ def run_backtest(
     entry_price = stop_price = target_price = 0.0
     entry_time: datetime | None = None
     entry_fee = 0.0
-    trades: list[dict[str, object]] = []
+    pending_bearish_exit = False
+    trades: list[dict[str, object]] =
     equity_curve: list[dict[str, object]] = []
     slip = slippage_bps / 10_000
     fee = fee_bps / 10_000
