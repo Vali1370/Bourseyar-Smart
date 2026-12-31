@@ -125,12 +125,12 @@ def run_backtest(
         entry_fee = 0.0
 
     for i, bar in enumerate(data):
-        # Execute a bearish signal from the prior close at this bar's open.
+        # Orders triggered by the previous close execute at this bar's open.
         if quantity > 0 and pending_bearish_exit:
             close_position(i, float(bar["open"]), "ema_bearish")
             pending_bearish_exit = False
 
-        # A position's protective orders are evaluated against this bar's OHLC.
+        # First manage any position carried into this candle.
         if quantity > 0:
             op, hi, lo = float(bar["open"]), float(bar["high"]), float(bar["low"])
             if op <= stop_price:
@@ -138,27 +138,30 @@ def run_backtest(
             elif op >= target_price:
                 close_position(i, target_price, "target_gap")
             elif lo <= stop_price:
-                # If stop and target are both touched in one candle, assume stop first.
+                # If both barriers are touched, assume the stop was hit first.
                 close_position(i, stop_price, "stop")
             elif hi >= target_price:
                 close_position(i, target_price, "target")
-            elif i > 0 and fast[i - 1] is not None and slow[i - 1] is not None and fast[i] is not None and slow[i] is not None and fast[i] < slow[i]:
-                # Signal is known at this close; queue execution for the next bar's open.
-                pending_bearish_exit = True
 
-        # Signal on bar i is only eligible for execution at bar i+1 open.
-        if quantity == 0 and i + 1 < len(data) and i > 0:
-            crossed_up = fast[i - 1] is not None and slow[i - 1] is not None and fast[i] is not None and slow[i] is not None and fast[i - 1] <= slow[i - 1] and fast[i] > slow[i]
-            rsi_now = rsi_values[i]
-            atr = atr_values[i]
+        # A signal from candle i-1 may enter only at candle i's open.
+        signal_index = i - 1
+        if quantity == 0 and signal_index >= 1:
+            crossed_up = (
+                fast[signal_index - 1] is not None
+                and slow[signal_index - 1] is not None
+                and fast[signal_index] is not None
+                and slow[signal_index] is not None
+                and fast[signal_index - 1] <= slow[signal_index - 1]
+                and fast[signal_index] > slow[signal_index]
+            )
+            rsi_now = rsi_values[signal_index]
+            atr = atr_values[signal_index]
             if crossed_up and rsi_now is not None and 50 <= rsi_now <= 68 and atr is not None:
-                next_open = float(data[i + 1]["open"])
-                fill = next_open * (1 + slip)
+                fill = float(bar["open"]) * (1 + slip)
                 stop = fill - float(atr) * stop_atr_multiple
                 target = fill + float(atr) * stop_atr_multiple * reward_risk_multiple
-                risk_per_share = fill - stop
                 risk_budget = cash * risk_per_trade
-                by_risk = risk_budget / risk_per_share
+                by_risk = risk_budget / (fill - stop)
                 by_capital = cash * max_position_fraction / (fill * (1 + fee))
                 qty = max(0.0, min(by_risk, by_capital))
                 if qty > 0 and stop > 0:
@@ -167,7 +170,18 @@ def run_backtest(
                     cash -= entry_cost + entry_fee
                     quantity = qty
                     entry_price, stop_price, target_price = fill, stop, target
-                    entry_time = data[i + 1]["timestamp"]
+                    entry_time = bar["timestamp"]
+
+                    # The entry candle's remaining range is tradable after its open.
+                    hi, lo = float(bar["high"]), float(bar["low"])
+                    if lo <= stop_price:
+                        close_position(i, stop_price, "stop")
+                    elif hi >= target_price:
+                        close_position(i, target_price, "target")
+
+        # A bearish close signal is queued for the following candle's open.
+        if quantity > 0 and fast[i] is not None and slow[i] is not None and fast[i] < slow[i]:
+            pending_bearish_exit = True
 
         mark = cash + quantity * float(bar["close"])
         equity_curve.append({"timestamp": bar["timestamp"].isoformat(), "equity": round(mark, 4)})
