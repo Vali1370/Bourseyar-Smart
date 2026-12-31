@@ -80,3 +80,31 @@ def test_scanner_ranks_buy_watch_before_sell_watch_and_assigns_stable_ranks():
     assert [item["symbol"] for item in candidates] == ["BULL", "BEAR"]
     assert [item["analysis"]["action"] for item in candidates] == ["buy_watch", "sell_watch"]
     assert [item["rank"] for item in candidates] == [1, 2]
+
+
+
+def test_scanner_attaches_atr_risk_plan_when_ohlc_is_available():
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    closes = [100 + index for index in range(60)]
+    candles = [
+        {"open": close - 0.5, "high": close + 1.0, "low": close - 1.0, "close": close}
+        for close in closes
+    ]
+    result = scan_market_snapshot(
+        snapshot={
+            "BULL": {
+                "source": "fixture",
+                "as_of": now,
+                "closes": closes,
+                "candles": candles,
+            }
+        },
+        expected_symbols=["BULL"],
+        now=now,
+    )
+    candidate = result["candidates"][0]
+    assert candidate["analysis"]["action"] == "buy_watch"
+    assert candidate["risk_plan"]["status"] == "illustrative"
+    assert candidate["risk_plan"]["method"] == "ATR(14)"
+    assert candidate["risk_plan"]["stop_loss"] < candidate["risk_plan"]["entry_reference"]
+    assert candidate["risk_plan"]["target"] > candidate["risk_plan"]["entry_reference"]
