@@ -310,3 +310,25 @@ def test_backtest_api_rejects_naive_timestamps():
     candles[4]["timestamp"] = "2025-01-05T00:00:00"
     response = client.post("/api/v1/backtest/run", json={"candles": candles})
     assert response.status_code == 422
+
+
+def test_strategy_comparison_endpoint_compares_three_methods_on_same_history():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    closes = [100 + (index % 8) for index in range(70)] + [107 + index * 0.9 for index in range(25)]
+    for index, close in enumerate(closes):
+        candles.append({
+            "timestamp": (start + timedelta(days=index)).isoformat(),
+            "open": close, "high": close * 1.02, "low": close * 0.98,
+            "close": close, "volume": 1000,
+        })
+    response = client.post("/api/v1/backtest/compare", json={"candles": candles})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["comparison_count"] == 3
+    assert {item["strategy_id"] for item in body["results"]} == {"ema_rsi", "macd", "rsi_reversal"}
+    assert body["provider_verified"] is False
+    returns = [item["metrics"]["total_return_percent"] for item in body["results"]]
+    assert returns == sorted(returns, reverse=True)
