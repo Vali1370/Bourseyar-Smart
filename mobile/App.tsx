@@ -30,6 +30,22 @@ type BacktestResult = {
   warning: string;
 };
 type StrategyComparison = { strategy_id: string; strategy: string; metrics: BacktestMetrics };
+type WalkForwardFold = {
+  fold: number;
+  selected_strategy: string | null;
+  status: string;
+  training_metrics?: { total_return_percent: number; max_drawdown_percent: number };
+  out_of_sample_metrics?: { total_return_percent: number; max_drawdown_percent: number; trade_count: number; win_rate_percent: number };
+};
+type WalkForwardResult = {
+  data_status: string;
+  provider_verified: boolean;
+  evaluated_fold_count: number;
+  skipped_fold_count: number;
+  metrics: { total_return_percent: number; max_drawdown_percent: number; trade_count: number; win_rate_percent: number; final_equity: number };
+  folds: WalkForwardFold[];
+  warning: string;
+};
 
 const formatNumber = (value: number) =>
   new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 }).format(value);
@@ -49,6 +65,9 @@ export default function App() {
   const [message, setMessage] = useState("برای شروع، آدرس سرور و نماد را بررسی کنید.");
   const [result, setResult] = useState<BacktestResult | null>(null);
   const [comparison, setComparison] = useState<StrategyComparison[]>([]);
+  const [trainBars, setTrainBars] = useState("120");
+  const [testBars, setTestBars] = useState("90");
+  const [walkForward, setWalkForward] = useState<WalkForwardResult | null>(null);
 
 
   const runStrategyComparison = async () => {
@@ -72,6 +91,54 @@ export default function App() {
       if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "مقایسه استراتژی‌ها ناموفق بود.");
       setComparison(body.results as StrategyComparison[]);
       setMessage(`مقایسه ${body.comparison_count} استراتژی برای ${ticker} با ${formatNumber(historyBody.candles.length)} کندل انجام شد.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "خطای ناشناخته در ارتباط با سرور.");
+    } finally { setBusy(false); }
+  };
+
+  const runWalkForwardBacktest = async () => {
+    const base = apiUrl.trim().replace(/\\/+$/, "");
+    const ticker = symbol.trim();
+    const train = Number(trainBars);
+    const test = Number(testBars);
+    if (!base || !ticker) { setMessage("آدرس API و نماد را وارد کنید."); return; }
+    if (!Number.isInteger(train) || !Number.isInteger(test) || train < 60 || test < 60) {
+      setMessage("تعداد کندل‌های آموزش و آزمون باید عدد صحیح و حداقل ۶۰ باشد.");
+      return;
+    }
+    setBusy(true);
+    setWalkForward(null);
+    setMessage("در حال دریافت تاریخچه و اجرای آزمون Walk-Forward...");
+    try {
+      const historyResponse = await fetch(`${base}/api/v1/market/candles/${encodeURIComponent(ticker)}?timeframe=1d&limit=500`);
+      const historyBody = await historyResponse.json();
+      if (!historyResponse.ok) throw new Error(typeof historyBody.detail === "string" ? historyBody.detail : "دریافت تاریخچه ناموفق بود.");
+      if (!Array.isArray(historyBody.candles) || historyBody.candles.length < train + test) {
+        throw new Error(`برای این تنظیمات حداقل ${train + test} کندل لازم است؛ تاریخچه دریافتی کافی نیست.`);
+      }
+      const response = await fetch(`${base}/api/v1/backtest/walk-forward`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          candles: historyBody.candles,
+          train_bars: train,
+          test_bars: test,
+          step_bars: test,
+          initial_capital: 100000000,
+          risk_per_trade: 0.01,
+          max_position_fraction: 0.95,
+          fee_bps: 0.5,
+          slippage_bps: 5,
+          atr_period: 14,
+          stop_atr_multiple: 1.5,
+          reward_risk_multiple: 2,
+          strategies: ["ema_rsi", "macd", "rsi_reversal"],
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "آزمون Walk-Forward ناموفق بود.");
+      setWalkForward(body as WalkForwardResult);
+      setMessage(`آزمون خارج از نمونه برای ${ticker} انجام شد؛ ${formatNumber(body.evaluated_fold_count)} پنجره ارزیابی شد.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "خطای ناشناخته در ارتباط با سرور.");
     } finally { setBusy(false); }
@@ -188,6 +255,13 @@ export default function App() {
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={runStrategyComparison} style={[styles.secondaryButton, busy && styles.buttonDisabled]}>
             {busy ? <ActivityIndicator color="#65d6c4" /> : <Text style={styles.secondaryButtonText}>مقایسه سه استراتژی</Text>}
           </TouchableOpacity>
+          <Text style={styles.fieldLabel}>تعداد کندل‌های آموزش</Text>
+          <TextInput value={trainBars} onChangeText={setTrainBars} keyboardType="number-pad" style={styles.input} textAlign="right" />
+          <Text style={styles.fieldLabel}>تعداد کندل‌های آزمون</Text>
+          <TextInput value={testBars} onChangeText={setTestBars} keyboardType="number-pad" style={styles.input} textAlign="right" />
+          <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={runWalkForwardBacktest} style={[styles.secondaryButton, busy && styles.buttonDisabled]}>
+            {busy ? <ActivityIndicator color="#65d6c4" /> : <Text style={styles.secondaryButtonText}>اجرای آزمون Walk-Forward</Text>}
+          </TouchableOpacity>
           <Text style={styles.statusText}>{message}</Text>
         </View>
 
@@ -210,6 +284,29 @@ export default function App() {
               </View>
             ))}
             <Text style={styles.hint}>رتبه‌بندی بر اساس بازده خالص و سپس افت سرمایه کمتر است؛ رتبه اول تضمین‌کننده آینده نیست.</Text>
+          </>
+        )}
+
+        {walkForward && (
+          <>
+            <Text style={styles.section}>نتایج آزمون خارج از نمونه</Text>
+            <View style={styles.grid}>
+              <Tile title="بازده مرکب آزمون" value={`${formatNumber(walkForward.metrics.total_return_percent)}٪`} note="فقط پنجره‌های خارج از نمونه" />
+              <Tile title="افت سرمایه" value={`${formatNumber(walkForward.metrics.max_drawdown_percent)}٪`} note="بر اساس منحنی آزمون" />
+              <Tile title="تعداد معاملات" value={formatNumber(walkForward.metrics.trade_count)} note="در دوره‌های آزمون" />
+              <Tile title="نرخ برد" value={`${formatNumber(walkForward.metrics.win_rate_percent)}٪`} note="معاملات بسته‌شده آزمون" />
+            </View>
+            <Text style={styles.hint}>پنجره‌های ارزیابی‌شده: {formatNumber(walkForward.evaluated_fold_count)} · ردشده: {formatNumber(walkForward.skipped_fold_count)} · تأیید منبع داده: خیر</Text>
+            {walkForward.folds.map((fold) => (
+              <View key={fold.fold} style={styles.comparisonCard}>
+                <Text style={styles.panelText}>پنجره {formatNumber(fold.fold)} · {fold.status === "evaluated" ? "ارزیابی شد" : "بدون معامله آموزشی"}</Text>
+                <Text style={styles.comparisonValue}>استراتژی انتخاب‌شده: {fold.selected_strategy ?? "انتخاب نشد"}</Text>
+                {fold.out_of_sample_metrics && (
+                  <Text style={styles.comparisonValue}>بازده آزمون: {formatNumber(fold.out_of_sample_metrics.total_return_percent)}٪ · افت: {formatNumber(fold.out_of_sample_metrics.max_drawdown_percent)}٪ · معاملات: {formatNumber(fold.out_of_sample_metrics.trade_count)}</Text>
+                )}
+              </View>
+            ))}
+            <View style={styles.panel}><Text style={styles.warningText}>{walkForward.warning}</Text></View>
           </>
         )}
 
