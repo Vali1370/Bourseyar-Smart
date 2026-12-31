@@ -62,3 +62,21 @@ def test_scanner_rejects_duplicate_universe_and_bad_time():
         assert False, "naive datetime should fail"
     except ValueError as exc:
         assert "timezone" in str(exc)
+
+
+
+def test_scanner_ranks_buy_watch_before_sell_watch_and_assigns_stable_ranks():
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    result = scan_market_snapshot(
+        snapshot={
+            "BULL": {"source": "fixture", "as_of": now, "closes": [100 + i for i in range(60)]},
+            "BEAR": {"source": "fixture", "as_of": now, "closes": [200 - i for i in range(60)]},
+        },
+        expected_symbols=["BEAR", "BULL"],
+        now=now,
+    )
+
+    candidates = result["candidates"]
+    assert [item["symbol"] for item in candidates] == ["BULL", "BEAR"]
+    assert [item["analysis"]["action"] for item in candidates] == ["buy_watch", "sell_watch"]
+    assert [item["rank"] for item in candidates] == [1, 2]
