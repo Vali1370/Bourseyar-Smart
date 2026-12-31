@@ -51,3 +51,18 @@ def test_backtest_rejects_bad_ohlc_and_too_few_bars():
     data[-1]["high"] = 1
     with pytest.raises(ValueError, match="inconsistent"):
         run_backtest(data)
+
+
+@pytest.mark.parametrize("strategy", ["ema_rsi", "macd", "rsi_reversal"])
+def test_backtest_supports_each_comparison_strategy(strategy):
+    closes = [100 + (i % 9) for i in range(75)] + [108 + i * 0.8 for i in range(25)]
+    result = run_backtest(candles_from_closes(closes), strategy=strategy)
+    assert result["strategy_id"] == strategy
+    assert result["data_status"] == "user_supplied_historical"
+    assert result["provider_verified"] is False
+    assert result["metrics"]["trade_count"] >= 0
+
+
+def test_backtest_rejects_unknown_strategy():
+    with pytest.raises(ValueError, match="strategy must be"):
+        run_backtest(candles_from_closes([100 + (i % 4) for i in range(70)]), strategy="magic")
