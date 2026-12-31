@@ -4,7 +4,7 @@ from datetime import datetime
 from math import isfinite
 from typing import Mapping, Sequence
 
-from app.indicators import ema, rsi
+from app.indicators import ema, rsi, macd
 
 
 def _validate_candles(candles: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
@@ -60,8 +60,9 @@ def run_backtest(
     atr_period: int = 14,
     stop_atr_multiple: float = 1.5,
     reward_risk_multiple: float = 2.0,
+    strategy: str = "ema_rsi",
 ) -> dict[str, object]:
-    """Long-only EMA(12/26) crossover + RSI filter; orders execute no earlier than next bar."""
+    """Long-only historical simulation; signals execute at the next candle open."""
     data = _validate_candles(candles)
     numeric_params = (initial_capital, risk_per_trade, max_position_fraction, fee_bps, slippage_bps, stop_atr_multiple, reward_risk_multiple)
     if any(not isfinite(float(x)) for x in numeric_params):
@@ -73,10 +74,13 @@ def run_backtest(
     if stop_atr_multiple <= 0 or reward_risk_multiple <= 0 or atr_period < 2:
         raise ValueError("ATR and reward/risk parameters must be positive")
 
+    if strategy not in {"ema_rsi", "macd", "rsi_reversal"}:
+        raise ValueError("strategy must be ema_rsi, macd, or rsi_reversal")
     closes = [float(x["close"]) for x in data]
     fast = ema(closes, 12)
     slow = ema(closes, 26)
     rsi_values = rsi(closes, 14)
+    macd_values = macd(closes, 12, 26, 9) if strategy == "macd" else None
     # Rolling SMA-based ATR; each value uses only bars up to its own index.
     true_ranges: list[float] = []
     for i, bar in enumerate(data):
@@ -144,17 +148,32 @@ def run_backtest(
         # A signal from candle i-1 may enter only at candle i's open.
         signal_index = i - 1
         if quantity == 0 and signal_index >= 1:
-            crossed_up = (
-                fast[signal_index - 1] is not None
-                and slow[signal_index - 1] is not None
-                and fast[signal_index] is not None
-                and slow[signal_index] is not None
-                and fast[signal_index - 1] <= slow[signal_index - 1]
-                and fast[signal_index] > slow[signal_index]
-            )
             rsi_now = rsi_values[signal_index]
             atr = atr_values[signal_index]
-            if crossed_up and rsi_now is not None and 50 <= rsi_now <= 68 and atr is not None:
+            if strategy == "ema_rsi":
+                crossed_up = (
+                    fast[signal_index - 1] is not None
+                    and slow[signal_index - 1] is not None
+                    and fast[signal_index] is not None
+                    and slow[signal_index] is not None
+                    and fast[signal_index - 1] <= slow[signal_index - 1]
+                    and fast[signal_index] > slow[signal_index]
+                )
+                entry_signal = crossed_up and rsi_now is not None and 50 <= rsi_now <= 68
+            elif strategy == "macd":
+                line, signal_line = macd_values["macd"], macd_values["signal"]
+                entry_signal = (
+                    line[signal_index - 1] is not None and signal_line[signal_index - 1] is not None
+                    and line[signal_index] is not None and signal_line[signal_index] is not None
+                    and line[signal_index - 1] <= signal_line[signal_index - 1]
+                    and line[signal_index] > signal_line[signal_index]
+                )
+            else:
+                entry_signal = (
+                    rsi_values[signal_index - 1] is not None and rsi_now is not None
+                    and rsi_values[signal_index - 1] <= 30 < rsi_now
+                )
+            if entry_signal and atr is not None:
                 fill = float(bar["open"]) * (1 + slip)
                 stop = fill - float(atr) * stop_atr_multiple
                 target = fill + float(atr) * stop_atr_multiple * reward_risk_multiple
@@ -177,9 +196,16 @@ def run_backtest(
                     elif hi >= target_price:
                         close_position(i, target_price, "target")
 
-        # A bearish close signal is queued for the following candle's open.
-        if quantity > 0 and fast[i] is not None and slow[i] is not None and fast[i] < slow[i]:
-            pending_bearish_exit = True
+        # Strategy-specific close signal is queued for the following candle's open.
+        if quantity > 0:
+            if strategy == "ema_rsi":
+                exit_signal = fast[i] is not None and slow[i] is not None and fast[i] < slow[i]
+            elif strategy == "macd":
+                exit_signal = macd_values["macd"][i] is not None and macd_values["signal"][i] is not None and macd_values["macd"][i] < macd_values["signal"][i]
+            else:
+                exit_signal = rsi_values[i] is not None and rsi_values[i] >= 65
+            if exit_signal:
+                pending_bearish_exit = True
 
         mark = cash + quantity * float(bar["close"])
         equity_curve.append({"timestamp": bar["timestamp"].isoformat(), "equity": round(mark, 4)})
@@ -196,7 +222,12 @@ def run_backtest(
     final_equity = cash
     total_return = (final_equity / initial_capital - 1) * 100
     return {
-        "strategy": "EMA12/EMA26 bullish crossover + RSI14 50-68; long-only",
+        "strategy": {
+            "ema_rsi": "EMA12/EMA26 bullish crossover + RSI14 50-68; exit below EMA crossover",
+            "macd": "MACD(12,26,9) bullish crossover; exit on bearish crossover",
+            "rsi_reversal": "RSI14 crosses back above 30; exit when RSI14 reaches 65",
+        }[strategy] + "; long-only",
+        "strategy_id": strategy,
         "data_status": "user_supplied_historical",
         "provider_verified": False,
         "assumptions": {
