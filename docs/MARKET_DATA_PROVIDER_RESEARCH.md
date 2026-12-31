@@ -59,3 +59,15 @@ Example configuration for a limited manual probe (not full-market coverage):
 MARKET_DATA_PROVIDER=tehran-stocks
 MARKET_SYMBOLS=فولاد,فملی,کگل
 ```
+
+
+## API exposure update (2026-12-31)
+
+The opt-in adapter is now exposed through two read-only API routes:
+
+- `GET /api/v1/market/symbols?market=all|tse|farabourse`
+- `GET /api/v1/market/candles/{symbol}?timeframe=1d&limit=500`
+
+Both routes identify the adapter and return `data_status=provider_reported` with `provider_verified=false`. The symbols route explicitly reports `configured_universe_only`; the API does not imply full-market coverage. Requests fail closed with HTTP 503 when no provider is configured, reject unsupported parameters, and return a gateway error if the upstream request fails.
+
+Deterministic API tests use fake providers. They do not prove live TSETMC connectivity, correctness of upstream data, legal permission to redistribute data, or complete instrument coverage. The existing release gates above remain in force.
