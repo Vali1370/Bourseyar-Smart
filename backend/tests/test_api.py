@@ -332,3 +332,55 @@ def test_strategy_comparison_endpoint_compares_three_methods_on_same_history():
     assert body["provider_verified"] is False
     returns = [item["metrics"]["total_return_percent"] for item in body["results"]]
     assert returns == sorted(returns, reverse=True)
+
+
+
+def test_walk_forward_api_returns_out_of_sample_fold_details(monkeypatch):
+    from app import main
+
+    def fake_walk_forward(candles, **kwargs):
+        assert len(candles) == 210
+        assert kwargs["train_bars"] == 120
+        assert kwargs["test_bars"] == 90
+        return {
+            "data_status": "user_supplied_historical",
+            "provider_verified": False,
+            "evaluated_fold_count": 1,
+            "folds": [{"fold": 1, "selected_strategy": "macd", "status": "evaluated"}],
+            "metrics": {"total_return_percent": 1.25},
+        }
+
+    monkeypatch.setattr(main, "run_walk_forward", fake_walk_forward)
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    for index in range(210):
+        price = 100 + (index % 9)
+        candles.append({
+            "timestamp": (start + timedelta(days=index)).isoformat(),
+            "open": price, "high": price * 1.01, "low": price * 0.99,
+            "close": price, "volume": 1000,
+        })
+    response = client.post(
+        "/api/v1/backtest/walk-forward",
+        json={"candles": candles, "train_bars": 120, "test_bars": 90},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider_verified"] is False
+    assert body["folds"][0]["selected_strategy"] == "macd"
+
+
+def test_walk_forward_api_rejects_overlapping_test_windows():
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    for index in range(240):
+        price = 100 + (index % 7)
+        candles.append({
+            "timestamp": (start + timedelta(days=index)).isoformat(),
+            "open": price, "high": price + 1, "low": price - 1, "close": price,
+        })
+    response = client.post(
+        "/api/v1/backtest/walk-forward",
+        json={"candles": candles, "train_bars": 120, "test_bars": 90, "step_bars": 60},
+    )
+    assert response.status_code == 422
