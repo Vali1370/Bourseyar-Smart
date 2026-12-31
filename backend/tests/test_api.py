@@ -91,3 +91,66 @@ def test_tehran_stocks_provider_status_requires_explicit_universe(monkeypatch):
     assert body["configured"] is False
     assert body["data_status"] == "unavailable"
     assert "MARKET_SYMBOLS" in body["message"]
+
+
+
+def test_market_symbols_endpoint_returns_configured_provider_unverified(monkeypatch):
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "test-provider"
+
+        def list_symbols(self, market="all"):
+            assert market == "tse"
+            return [SimpleNamespace(symbol="فولاد", name="فولاد مبارکه", market="بورس")]
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.get("/api/v1/market/symbols?market=tse")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "test-provider"
+    assert body["data_status"] == "provider_reported"
+    assert body["provider_verified"] is False
+    assert body["coverage"] == "configured_universe_only"
+    assert body["symbols"][0]["symbol"] == "فولاد"
+
+
+def test_market_candles_endpoint_returns_provider_data_without_claiming_verification(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "test-provider"
+
+        def get_candles(self, symbol, timeframe="1d", limit=500):
+            assert symbol == "فولاد"
+            assert timeframe == "1d"
+            assert limit == 2
+            return [
+                SimpleNamespace(
+                    timestamp=datetime(2026, 12, 29, tzinfo=timezone.utc),
+                    open=100.0, high=110.0, low=95.0, close=108.0, volume=5000.0,
+                )
+            ]
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.get("/api/v1/market/candles/فولاد?timeframe=1d&limit=2")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    assert body["candles"][0]["close"] == 108.0
+    assert body["data_status"] == "provider_reported"
+    assert body["provider_verified"] is False
+
+
+def test_market_provider_endpoints_fail_closed_when_provider_is_unconfigured(monkeypatch):
+    from app import main
+
+    def unavailable():
+        raise main.ProviderNotConfiguredError("provider not configured")
+
+    monkeypatch.setattr(main, "get_market_data_provider", unavailable)
+    assert client.get("/api/v1/market/symbols").status_code == 503
+    assert client.get("/api/v1/market/candles/فولاد").status_code == 503
