@@ -298,3 +298,82 @@ def market_candles(symbol: str, timeframe: str = "1d", limit: int = 500):
         "count": len(candles),
         "warning": "داده از Provider دریافت شده اما صحت مستقل منبع و پوشش بازار تأیید نشده است.",
     }
+
+@app.post("/api/v1/market/scan-provider")
+def scan_configured_market(
+    market: str = "all",
+    max_symbols: int = 50,
+    limit: int = 500,
+    max_age_seconds: int = 604800,
+    lookback: int = 60,
+):
+    """Fetch and scan only the provider's explicitly configured symbol universe."""
+    if market not in {"all", "tse", "farabourse"}:
+        raise HTTPException(status_code=422, detail="market must be all, tse, or farabourse")
+    if not 1 <= max_symbols <= 100:
+        raise HTTPException(status_code=422, detail="max_symbols must be between 1 and 100")
+    if not 30 <= limit <= 5000:
+        raise HTTPException(status_code=422, detail="limit must be between 30 and 5000")
+    if not 1 <= max_age_seconds <= 2592000:
+        raise HTTPException(status_code=422, detail="max_age_seconds must be between 1 and 2592000")
+    if not 10 <= lookback <= limit:
+        raise HTTPException(status_code=422, detail="lookback must be between 10 and limit")
+
+    try:
+        provider = get_market_data_provider()
+        symbols = list(provider.list_symbols(market=market))
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="دریافت فهرست نمادها از منبع داده ناموفق بود.") from exc
+
+    selected = symbols[:max_symbols]
+    expected_symbols = [item.symbol.strip().upper() for item in selected]
+    if any(not symbol for symbol in expected_symbols) or len(set(expected_symbols)) != len(expected_symbols):
+        raise HTTPException(status_code=502, detail="فهرست نمادهای Provider دارای نماد خالی یا تکراری است.")
+
+    snapshot = {}
+    retrieval_failures = []
+    for symbol in expected_symbols:
+        try:
+            candles = list(provider.get_candles(symbol=symbol, timeframe="1d", limit=limit))
+            if not candles:
+                retrieval_failures.append({"symbol": symbol, "reason": "empty_history"})
+                continue
+            latest = max(candles, key=lambda item: item.timestamp)
+            snapshot[symbol] = {
+                "source": provider.name,
+                "as_of": latest.timestamp,
+                "closes": [item.close for item in sorted(candles, key=lambda item: item.timestamp)],
+            }
+        except Exception:
+            retrieval_failures.append({"symbol": symbol, "reason": "provider_fetch_failed"})
+
+    try:
+        scan = scan_market_snapshot(
+            snapshot=snapshot,
+            expected_symbols=expected_symbols,
+            max_age_seconds=max_age_seconds,
+            lookback=lookback,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "provider": provider.name,
+        "data_status": "provider_reported",
+        "provider_verified": False,
+        "coverage": "configured_universe_only",
+        "market": market,
+        "configured_symbols_available": len(symbols),
+        "symbols_selected": len(expected_symbols),
+        "symbol_limit_reached": len(symbols) > len(selected),
+        "timeframe": "1d",
+        "max_age_seconds": max_age_seconds,
+        "retrieval_failures": retrieval_failures,
+        "scan": scan,
+        "warning": "این اسکن فقط نمادهای موجود در فهرست تنظیم‌شده Provider را بررسی می‌کند؛ پوشش کامل بازار و صحت مستقل داده‌ها تأیید نشده است.",
+    }
+
