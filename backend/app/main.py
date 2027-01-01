@@ -11,7 +11,7 @@ from app.data_quality import assess_data_quality
 from app.market_scanner import scan_market_snapshot
 from app.backtest import run_backtest, run_walk_forward, run_cost_sensitivity
 from app.providers.factory import get_market_data_provider
-from app.providers.base import ProviderNotConfiguredError, validate_candle_sequence
+from app.providers.base import ProviderNotConfiguredError, validate_candle_sequence, candle_quality_flags
 
 app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.5.0")
 
@@ -483,11 +483,12 @@ def market_candles(symbol: str, timeframe: str = "1d", limit: int = 500):
                 "high": item.high,
                 "low": item.low,
                 "close": item.close,
-                "volume": item.volume,
+                "volume": getattr(item, "volume", 0),
             }
             for item in candles
         ],
         "count": len(candles),
+        "quality_flags": candle_quality_flags(candles),
         "warning": "داده از Provider دریافت شده اما صحت مستقل منبع و پوشش بازار تأیید نشده است.",
     }
 
