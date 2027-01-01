@@ -30,6 +30,23 @@ type BacktestResult = {
   warning: string;
 };
 type StrategyComparison = { strategy_id: string; strategy: string; metrics: BacktestMetrics };
+
+type SensitivityScenario = {
+  id: string;
+  label: string;
+  fee_bps_per_side: number;
+  slippage_bps_per_side: number;
+  metrics: BacktestMetrics;
+};
+type SensitivityResult = {
+  provider_verified: boolean;
+  strategy_id: string;
+  scenarios: SensitivityScenario[];
+  liquidity_impact: { status: string; reason: string };
+  assumption_note: string;
+  warning: string;
+};
+
 type WalkForwardFold = {
   fold: number;
   selected_strategy: string | null;
@@ -91,6 +108,7 @@ export default function App() {
   const [testBars, setTestBars] = useState("90");
   const [walkForward, setWalkForward] = useState<WalkForwardResult | null>(null);
   const [selectedFold, setSelectedFold] = useState<number | null>(null);
+  const [sensitivity, setSensitivity] = useState<SensitivityResult | null>(null);
 
 
   const runStrategyComparison = async () => {
@@ -163,6 +181,42 @@ export default function App() {
       setWalkForward(body as WalkForwardResult);
       setSelectedFold(null);
       setMessage(`آزمون خارج از نمونه برای ${ticker} انجام شد؛ ${formatNumber(body.evaluated_fold_count)} پنجره ارزیابی شد.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "خطای ناشناخته در ارتباط با سرور.");
+    } finally { setBusy(false); }
+  };
+
+
+  const runCostSensitivity = async () => {
+    const base = apiUrl.trim().replace(/\\/+$/, "");
+    const ticker = symbol.trim();
+    if (!base || !ticker) { setMessage("آدرس API و نماد را وارد کنید."); return; }
+    setBusy(true);
+    setSensitivity(null);
+    setMessage("در حال دریافت تاریخچه برای آزمون حساسیت هزینه‌ها...");
+    try {
+      const historyResponse = await fetch(`${base}/api/v1/market/candles/${encodeURIComponent(ticker)}?timeframe=1d&limit=500`);
+      const historyBody = await historyResponse.json();
+      if (!historyResponse.ok) throw new Error(typeof historyBody.detail === "string" ? historyBody.detail : "دریافت تاریخچه ناموفق بود.");
+      if (!Array.isArray(historyBody.candles) || historyBody.candles.length < 60) throw new Error("برای آزمون حساسیت حداقل ۶۰ کندل روزانه معتبر لازم است.");
+      const response = await fetch(`${base}/api/v1/backtest/sensitivity`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          candles: historyBody.candles,
+          strategy: "ema_rsi",
+          initial_capital: 100000000,
+          risk_per_trade: 0.01,
+          max_position_fraction: 0.95,
+          atr_period: 14,
+          stop_atr_multiple: 1.5,
+          reward_risk_multiple: 2,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "آزمون حساسیت هزینه‌ها ناموفق بود.");
+      setSensitivity(body as SensitivityResult);
+      setMessage(`آزمون حساسیت برای ${ticker} با ${formatNumber(historyBody.candles.length)} کندل انجام شد.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "خطای ناشناخته در ارتباط با سرور.");
     } finally { setBusy(false); }
@@ -291,6 +345,9 @@ export default function App() {
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={runStrategyComparison} style={[styles.secondaryButton, busy && styles.buttonDisabled]}>
             {busy ? <ActivityIndicator color="#65d6c4" /> : <Text style={styles.secondaryButtonText}>مقایسه سه استراتژی</Text>}
           </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={runCostSensitivity} style={[styles.secondaryButton, busy && styles.buttonDisabled]}>
+            {busy ? <ActivityIndicator color="#65d6c4" /> : <Text style={styles.secondaryButtonText}>آزمون حساسیت کارمزد و لغزش</Text>}
+          </TouchableOpacity>
           <Text style={styles.fieldLabel}>تعداد کندل‌های آموزش</Text>
           <TextInput value={trainBars} onChangeText={setTrainBars} keyboardType="number-pad" style={styles.input} textAlign="right" />
           <Text style={styles.fieldLabel}>تعداد کندل‌های آزمون</Text>
@@ -320,6 +377,31 @@ export default function App() {
               </View>
             ))}
             <Text style={styles.hint}>رتبه‌بندی بر اساس بازده خالص و سپس افت سرمایه کمتر است؛ رتبه اول تضمین‌کننده آینده نیست.</Text>
+          </>
+        )}
+
+
+        {sensitivity && (
+          <>
+            <Text style={styles.section}>مقاومت استراتژی در برابر هزینه‌ها</Text>
+            {sensitivity.scenarios.map((scenario) => (
+              <View key={scenario.id} style={styles.comparisonCard}>
+                <Text style={styles.panelText}>{scenario.label}</Text>
+                <View style={styles.comparisonStats}>
+                  <Text style={styles.comparisonValue}>بازده خالص: {formatNumber(scenario.metrics.total_return_percent)}٪</Text>
+                  <Text style={styles.comparisonValue}>افت سرمایه: {formatNumber(scenario.metrics.max_drawdown_percent)}٪</Text>
+                  <Text style={styles.comparisonValue}>معاملات: {formatNumber(scenario.metrics.trade_count)}</Text>
+                  <Text style={styles.comparisonValue}>نرخ برد: {formatNumber(scenario.metrics.win_rate_percent)}٪</Text>
+                  <Text style={styles.comparisonValue}>کارمزد هر سمت: {formatNumber(scenario.fee_bps_per_side)} bps</Text>
+                  <Text style={styles.comparisonValue}>لغزش هر سمت: {formatNumber(scenario.slippage_bps_per_side)} bps</Text>
+                </View>
+              </View>
+            ))}
+            <View style={styles.panel}>
+              <Text style={styles.warningText}>اثر نقدشوندگی: هنوز مدل نشده است؛ عمق سفارش و حجم قابل‌اجرای معتبر در دسترس نیست.</Text>
+              <Text style={styles.hint}>{sensitivity.assumption_note}</Text>
+              <Text style={styles.hint}>{sensitivity.warning}</Text>
+            </View>
           </>
         )}
 
