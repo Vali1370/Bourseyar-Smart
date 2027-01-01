@@ -115,3 +115,12 @@ MARKET_SYMBOLS=فولاد,فملی,کگل
 - Each holdout window is simulated independently with the same starting capital, and its return is compounded into the aggregate equity curve. The first 60 candles inside each test window are available only for indicator warm-up; the strategy can still trade later candles in that test window.
 - The result reports the strategy selected per fold, training and holdout metrics, aggregate out-of-sample return, trades, and drawdown. It uses only candles supplied in the request and never claims provider verification.
 - This remains an experimental historical test, not a guarantee or a recommendation to trade. It does not remove data-quality, survivorship, corporate-action, liquidity, exchange-limit, or execution-model risks.
+
+
+### تشخیص هشدارهای کیفیت کندل
+
+- پاسخ `GET /api/v1/market/candles/{symbol}` فیلد `quality_flags` را نیز برمی‌گرداند.
+- حجم صفر یا حجم ثبت‌نشده با کد `zero_volume` گزارش می‌شود؛ حجم ثبت‌نشده در پاسخ به‌صورت صفر نمایش داده می‌شود.
+- تغییر قدرمطلق قیمت پایانی بیش از آستانهٔ پیش‌فرض ۲۰ درصد نسبت به کندل قبلی با کد `large_close_to_close_change` گزارش می‌شود.
+- این آستانه صرفاً یک هشدار تشخیصی قابل تنظیم در تابع است، نه حد رسمی نوسان بازار. هیچ‌یک از این هشدارها به‌تنهایی کندل را رد نمی‌کند؛ تعدیل قیمت، توقف نماد، محدودیت نوسان و رویدادهای شرکتی باید جداگانه بررسی شوند.
+- این هشدارها اصالت داده یا قابل‌معامله‌بودن قیمت را اثبات نمی‌کنند و وضعیت `provider_verified` همچنان `false` است.
