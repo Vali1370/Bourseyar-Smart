@@ -109,6 +109,12 @@ def test_walk_forward_selects_on_train_and_evaluates_next_holdout(monkeypatch):
     assert calls[-1][2] == "macd"
     assert calls[-1][3] == 90
     assert result["provider_verified"] is False
+    assert result["metrics"]["positive_fold_count"] == 1
+    assert result["metrics"]["positive_fold_rate_percent"] == 100.0
+    assert result["metrics"]["average_fold_return_percent"] == 1.0
+    assert result["metrics"]["best_fold_return_percent"] == 1.0
+    assert result["metrics"]["worst_fold_return_percent"] == 1.0
+    assert result["metrics"]["strategy_selection_counts"] == {"macd": 1}
 
 
 def test_walk_forward_rejects_overlapping_or_short_windows():
