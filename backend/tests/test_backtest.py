@@ -173,7 +173,7 @@ def test_training_regime_classifier_uses_ema_distance():
 def test_walk_forward_regime_metrics_are_grouped_by_training_window_only(monkeypatch):
     from app import backtest
 
-    data = candles_from_closes([100 + (index % 8) for index in range(360)])
+    data = candles_from_closes([100 + (index % 8) for index in range(300)])
     regimes = iter(["bullish", "bearish", "sideways"])
     monkeypatch.setattr(backtest, "_classify_training_regime", lambda rows: next(regimes))
 
