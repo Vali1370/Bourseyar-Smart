@@ -58,3 +58,37 @@ def validate_candle_sequence(candles: Sequence[MarketCandle]) -> None:
         if candle.high < max(candle.open, candle.close, candle.low) or candle.low > min(candle.open, candle.close, candle.high):
             raise ValueError("candle OHLC values are inconsistent")
         previous = stamp
+
+
+
+def candle_quality_flags(
+    candles: Sequence[MarketCandle], gap_threshold_percent: float = 20.0
+) -> list[dict[str, object]]:
+    """Return diagnostic warnings without treating unusual but possible candles as invalid."""
+    if not isinstance(gap_threshold_percent, (int, float)) or not isfinite(gap_threshold_percent) or gap_threshold_percent <= 0:
+        raise ValueError("gap_threshold_percent must be a finite positive number")
+
+    flags: list[dict[str, object]] = []
+    previous_close: float | None = None
+    for index, candle in enumerate(candles):
+        volume = getattr(candle, "volume", 0)
+        if volume == 0:
+            flags.append({
+                "code": "zero_volume",
+                "index": index,
+                "timestamp": candle.timestamp.isoformat(),
+                "message": "حجم این کندل صفر یا در دادهٔ منبع ثبت‌نشده است؛ به‌تنهایی نشانهٔ خرابی داده نیست.",
+            })
+        if previous_close is not None:
+            gap_percent = abs((candle.close - previous_close) / previous_close) * 100
+            if gap_percent >= gap_threshold_percent:
+                flags.append({
+                    "code": "large_close_to_close_change",
+                    "index": index,
+                    "timestamp": candle.timestamp.isoformat(),
+                    "observed_percent": round(gap_percent, 4),
+                    "threshold_percent": float(gap_threshold_percent),
+                    "message": "تغییر بزرگ قیمت پایانی نسبت به کندل قبل؛ تعدیل، توقف نماد یا رویداد شرکتی را بررسی کنید.",
+                })
+        previous_close = candle.close
+    return flags
