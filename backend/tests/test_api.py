@@ -386,3 +386,45 @@ def test_walk_forward_api_rejects_overlapping_test_windows():
         json={"candles": candles, "train_bars": 120, "test_bars": 90, "step_bars": 60},
     )
     assert response.status_code == 422
+
+
+def test_backtest_sensitivity_endpoint_returns_explicit_cost_scenarios():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    closes = [100 + (index % 7) for index in range(70)] + [107 + index * 1.1 for index in range(20)]
+    for index, close in enumerate(closes):
+        candles.append({
+            "timestamp": (start + timedelta(days=index)).isoformat(),
+            "open": close, "high": close * 1.02, "low": close * 0.98,
+            "close": close, "volume": 1000,
+        })
+    response = client.post("/api/v1/backtest/sensitivity", json={"candles": candles, "strategy": "macd"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider_verified"] is False
+    assert body["strategy_id"] == "macd"
+    assert [item["id"] for item in body["scenarios"]] == ["base", "moderate", "stressed"]
+    assert body["liquidity_impact"]["status"] == "not_modelled"
+    assert "illustrative" in body["assumption_note"]
+
+
+def test_backtest_sensitivity_endpoint_rejects_duplicate_scenario_ids():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    for index in range(60):
+        price = 100 + (index % 6)
+        candles.append({
+            "timestamp": (start + timedelta(days=index)).isoformat(),
+            "open": price, "high": price + 1, "low": price - 1, "close": price,
+        })
+    scenarios = [
+        {"id": "dup", "label": "One", "fee_bps": 1, "slippage_bps": 2},
+        {"id": "dup", "label": "Two", "fee_bps": 3, "slippage_bps": 4},
+    ]
+    response = client.post("/api/v1/backtest/sensitivity", json={"candles": candles, "scenarios": scenarios})
+    assert response.status_code == 422
+
