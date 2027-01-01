@@ -9,7 +9,7 @@ from app.price_action import analyze_candles
 from app.structure import analyze_breakout, analyze_multi_timeframe
 from app.data_quality import assess_data_quality
 from app.market_scanner import scan_market_snapshot
-from app.backtest import run_backtest, run_walk_forward
+from app.backtest import run_backtest, run_walk_forward, run_cost_sensitivity
 from app.providers.factory import get_market_data_provider
 from app.providers.base import ProviderNotConfiguredError
 
@@ -90,6 +90,33 @@ class BacktestRequest(BaseModel):
             raise ValueError("all timestamps must include a timezone")
         if any(stamps[i] >= stamps[i + 1] for i in range(len(stamps) - 1)):
             raise ValueError("timestamps must be strictly increasing")
+        return self
+
+
+class CostScenario(BaseModel):
+    id: str = Field(min_length=1, max_length=32, pattern=r"^[a-zA-Z0-9_-]+$")
+    label: str = Field(min_length=1, max_length=80)
+    fee_bps: float = Field(ge=0, le=500, allow_inf_nan=False)
+    slippage_bps: float = Field(ge=0, le=1000, allow_inf_nan=False)
+
+
+class SensitivityRequest(BacktestRequest):
+    strategy: str = Field(default="ema_rsi", pattern=r"^(ema_rsi|macd|rsi_reversal)$")
+    scenarios: list[CostScenario] = Field(
+        default_factory=lambda: [
+            CostScenario(id="base", label="پایه", fee_bps=0.5, slippage_bps=5),
+            CostScenario(id="moderate", label="هزینه متوسط", fee_bps=10, slippage_bps=15),
+            CostScenario(id="stressed", label="هزینه سنگین", fee_bps=25, slippage_bps=50),
+        ],
+        min_length=1,
+        max_length=8,
+    )
+
+    @model_validator(mode="after")
+    def validate_scenario_ids(self):
+        ids = [item.id for item in self.scenarios]
+        if len(set(ids)) != len(ids):
+            raise ValueError("scenario ids must be unique")
         return self
 
 
@@ -250,6 +277,26 @@ def compare_historical_strategies(request: BacktestRequest):
             "warning": "مقایسه فقط روی تاریخچه ورودی است؛ هزینه‌ها و محدودیت‌های واقعی بازار ممکن است کامل مدل نشده باشند. رتبه بهتر در گذشته تضمین آینده نیست.",
             "as_of": datetime.now(timezone.utc).isoformat(),
         }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/backtest/sensitivity")
+def backtest_cost_sensitivity(request: SensitivityRequest):
+    try:
+        result = run_cost_sensitivity(
+            [item.model_dump() for item in request.candles],
+            scenarios=[item.model_dump() for item in request.scenarios],
+            strategy=request.strategy,
+            initial_capital=request.initial_capital,
+            risk_per_trade=request.risk_per_trade,
+            max_position_fraction=request.max_position_fraction,
+            atr_period=request.atr_period,
+            stop_atr_multiple=request.stop_atr_multiple,
+            reward_risk_multiple=request.reward_risk_multiple,
+        )
+        result["as_of"] = datetime.now(timezone.utc).isoformat()
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
