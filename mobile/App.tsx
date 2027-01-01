@@ -112,7 +112,8 @@ export default function App() {
 
 
   const runStrategyComparison = async () => {
-    const base = apiUrl.trim().replace(/\/+$/, "");
+    let base = apiUrl.trim();
+    while (base.endsWith("/")) base = base.slice(0, -1);
     const ticker = symbol.trim();
     if (!base || !ticker) { setMessage("آدرس API و نماد را وارد کنید."); return; }
     setBusy(true);
