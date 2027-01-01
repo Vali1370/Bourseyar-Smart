@@ -35,6 +35,7 @@ type WalkForwardFold = {
   selected_strategy: string | null;
   training_regime?: "bullish" | "bearish" | "sideways";
   status: string;
+  training_regime?: "bullish" | "bearish" | "sideways";
   training_metrics?: { total_return_percent: number; max_drawdown_percent: number };
   out_of_sample_metrics?: { total_return_percent: number; max_drawdown_percent: number; trade_count: number; win_rate_percent: number };
 };
@@ -356,6 +357,15 @@ export default function App() {
               })}
               <Text style={styles.hint}>رژیم هر پنجره فقط از شیب خطی ۶۰ قیمت پایانی آخر دوره آموزش تعیین می‌شود؛ کندل‌های آزمون در این طبقه‌بندی دخالت ندارند. این برچسب، رژیم واقعی تمام دوره آزمون را تضمین نمی‌کند.</Text>
             </View>
+            <Text style={styles.section}>عملکرد در رژیم‌های بازار</Text>
+            <Text style={styles.hint}>رژیم هر پنجره فقط با EMA20 و EMA50 در داده‌های آموزش همان پنجره برچسب‌گذاری شده؛ این برچسب الزاماً وضعیت واقعی بازار در دوره آزمون نیست.</Text>
+            <View style={styles.grid}>
+              {(["bullish", "bearish", "sideways"] as const).map((regime) => {
+                const item = walkForward.metrics.training_regime_performance[regime];
+                const title = regime === "bullish" ? "آموزش صعودی" : regime === "bearish" ? "آموزش نزولی" : "آموزش خنثی";
+                return <Tile key={regime} title={title} value={item ? String(formatNumber(item.average_test_return_percent)) + "٪" : "—"} note={item ? String(formatNumber(item.fold_count)) + " پنجره · مثبت: " + String(formatNumber(item.positive_fold_rate_percent)) + "٪ · افت میانگین: " + String(formatNumber(item.average_test_drawdown_percent)) + "٪" : "پنجره ارزیابی‌شده‌ای ندارد"} />;
+              })}
+            </View>
             <View style={styles.panel}>
               <Text style={styles.panelText}>تعداد دفعات انتخاب هر استراتژی</Text>
               {Object.entries(walkForward.metrics.strategy_selection_counts).map(([strategyId, count]) => (
@@ -391,6 +401,7 @@ export default function App() {
             {walkForward.folds.map((fold) => (
               <View key={fold.fold} style={styles.comparisonCard}>
                 <Text style={styles.panelText}>پنجره {formatNumber(fold.fold)} · {fold.status === "evaluated" ? "ارزیابی شد" : "بدون معامله آموزشی"}</Text>
+                <Text style={styles.comparisonValue}>رژیم تشخیص‌داده‌شده در آموزش: {fold.training_regime === "bullish" ? "صعودی" : fold.training_regime === "bearish" ? "نزولی" : fold.training_regime === "sideways" ? "خنثی" : "نامشخص"}</Text>
                 <Text style={styles.comparisonValue}>استراتژی انتخاب‌شده: {fold.selected_strategy ?? "انتخاب نشد"}</Text>
                 {fold.out_of_sample_metrics && (
                   <Text style={styles.comparisonValue}>بازده آزمون: {formatNumber(fold.out_of_sample_metrics.total_return_percent)}٪ · افت: {formatNumber(fold.out_of_sample_metrics.max_drawdown_percent)}٪ · معاملات: {formatNumber(fold.out_of_sample_metrics.trade_count)}</Text>
