@@ -504,11 +504,28 @@ def run_cost_sensitivity(
             "slippage_bps_per_side": slippage_bps,
             "metrics": result["metrics"],
         })
+    base_scenario = next((item for item in results if item["id"] == "base"), results[0])
+    base_metrics = base_scenario["metrics"]
+    for item in results:
+        metrics = item["metrics"]
+        item["comparison_to_base"] = {
+            "reference_scenario_id": base_scenario["id"],
+            "net_profit_delta": round(
+                float(metrics["net_profit"]) - float(base_metrics["net_profit"]), 4
+            ),
+            "return_delta_percentage_points": round(
+                float(metrics["total_return_percent"]) - float(base_metrics["total_return_percent"]), 4
+            ),
+            "max_drawdown_delta_percentage_points": round(
+                float(metrics["max_drawdown_percent"]) - float(base_metrics["max_drawdown_percent"]), 4
+            ),
+        }
     return {
         "data_status": "user_supplied_historical",
         "provider_verified": False,
         "strategy_id": strategy,
         "scenario_count": len(results),
+        "base_scenario_id": base_scenario["id"],
         "scenarios": results,
         "liquidity_impact": {
             "status": "not_modelled",
