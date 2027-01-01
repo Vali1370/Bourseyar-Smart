@@ -33,6 +33,7 @@ type StrategyComparison = { strategy_id: string; strategy: string; metrics: Back
 type WalkForwardFold = {
   fold: number;
   selected_strategy: string | null;
+  training_regime?: "bullish" | "bearish" | "sideways";
   status: string;
   training_metrics?: { total_return_percent: number; max_drawdown_percent: number };
   out_of_sample_metrics?: { total_return_percent: number; max_drawdown_percent: number; trade_count: number; win_rate_percent: number };
@@ -54,6 +55,14 @@ type WalkForwardResult = {
     best_fold_return_percent: number;
     worst_fold_return_percent: number;
     strategy_selection_counts: Record<string, number>;
+    training_regime_performance: Record<string, {
+      fold_count: number;
+      positive_fold_count: number;
+      positive_fold_rate_percent: number;
+      average_test_return_percent: number;
+      compounded_test_return_percent: number;
+      average_test_drawdown_percent: number;
+    }>;
   };
   folds: WalkForwardFold[];
   equity_curve: { timestamp: string; equity: number; fold: number }[];
@@ -329,6 +338,23 @@ export default function App() {
               <Tile title="میانگین بازده پنجره" value={`${formatNumber(walkForward.metrics.average_fold_return_percent)}٪`} note="میانگین ساده بازده پنجره‌های آزمون" />
               <Tile title="بهترین پنجره" value={`${formatNumber(walkForward.metrics.best_fold_return_percent)}٪`} note="بیشترین بازده خارج از نمونه" />
               <Tile title="ضعیف‌ترین پنجره" value={`${formatNumber(walkForward.metrics.worst_fold_return_percent)}٪`} note="کمترین بازده خارج از نمونه" />
+            </View>
+            <View style={styles.panel}>
+              <Text style={styles.panelText}>عملکرد آزمون بر اساس رژیم تشخیص‌داده‌شده در آموزش</Text>
+              {(["bullish", "bearish", "sideways"] as const).map((regime) => {
+                const item = walkForward.metrics.training_regime_performance[regime];
+                const label = regime === "bullish" ? "صعودی" : regime === "bearish" ? "نزولی" : "خنثی";
+                return (
+                  <View key={regime} style={styles.comparisonCard}>
+                    <Text style={styles.panelText}>{label} · {formatNumber(item?.fold_count ?? 0)} پنجره</Text>
+                    <Text style={styles.comparisonValue}>میانگین بازده آزمون: {formatNumber(item?.average_test_return_percent ?? 0)}٪</Text>
+                    <Text style={styles.comparisonValue}>بازده مرکب آزمون: {formatNumber(item?.compounded_test_return_percent ?? 0)}٪</Text>
+                    <Text style={styles.comparisonValue}>پنجره مثبت: {formatNumber(item?.positive_fold_count ?? 0)} · نرخ مثبت: {formatNumber(item?.positive_fold_rate_percent ?? 0)}٪</Text>
+                    <Text style={styles.comparisonValue}>میانگین افت سرمایه: {formatNumber(item?.average_test_drawdown_percent ?? 0)}٪</Text>
+                  </View>
+                );
+              })}
+              <Text style={styles.hint}>رژیم هر پنجره فقط از شیب خطی ۶۰ قیمت پایانی آخر دوره آموزش تعیین می‌شود؛ کندل‌های آزمون در این طبقه‌بندی دخالت ندارند. این برچسب، رژیم واقعی تمام دوره آزمون را تضمین نمی‌کند.</Text>
             </View>
             <View style={styles.panel}>
               <Text style={styles.panelText}>تعداد دفعات انتخاب هر استراتژی</Text>
