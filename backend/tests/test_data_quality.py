@@ -52,3 +52,28 @@ def test_stale_or_partial_data_is_not_eligible_for_scan():
 def test_invalid_metadata_is_rejected(kwargs):
     with pytest.raises(ValueError):
         assess_data_quality(**kwargs)
+
+
+def test_timestamp_far_in_future_is_rejected():
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="future"):
+        assess_data_quality(
+            source="sample-provider",
+            as_of=now + timedelta(minutes=2),
+            received_count=10,
+            expected_count=10,
+            now=now,
+        )
+
+
+def test_timestamp_within_clock_skew_tolerance_is_treated_as_fresh():
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    result = assess_data_quality(
+        source="sample-provider",
+        as_of=now + timedelta(seconds=30),
+        received_count=10,
+        expected_count=10,
+        now=now,
+    )
+    assert result["age_seconds"] == 0
+    assert result["freshness"] == "fresh"
