@@ -189,7 +189,7 @@ export default function App() {
 
 
   const runCostSensitivity = async () => {
-    const base = apiUrl.trim().replace(/\\/+$/, "");
+    const base = apiUrl.trim().replace(/\/+$/, "");
     const ticker = symbol.trim();
     if (!base || !ticker) { setMessage("آدرس API و نماد را وارد کنید."); return; }
     setBusy(true);
