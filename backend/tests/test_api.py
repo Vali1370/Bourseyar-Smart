@@ -428,3 +428,20 @@ def test_backtest_sensitivity_endpoint_rejects_duplicate_scenario_ids():
     response = client.post("/api/v1/backtest/sensitivity", json={"candles": candles, "scenarios": scenarios})
     assert response.status_code == 422
 
+
+
+def test_market_data_quality_endpoint_rejects_far_future_timestamp():
+    from datetime import datetime, timedelta, timezone
+
+    future = datetime.now(timezone.utc) + timedelta(minutes=5)
+    response = client.post(
+        "/api/v1/market/data-quality",
+        json={
+            "source": "sample-provider",
+            "as_of": future.isoformat(),
+            "received_symbols": 10,
+            "expected_symbols": 10,
+        },
+    )
+    assert response.status_code == 422
+    assert "future" in response.json()["detail"]
