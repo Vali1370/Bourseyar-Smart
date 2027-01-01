@@ -439,7 +439,7 @@ def run_walk_forward(
         "provider_verified": False,
         "method": "rolling_train_select_then_non_overlapping_out_of_sample_test",
         "selection_rule": "highest training net return; lower training drawdown and more trades break ties",
-        "regime_method": "OLS slope of the last up-to-60 training closes divided by their mean; threshold +/-0.05% per bar. Test candles are never used for classification.",
+        "regime_method": "EMA20 versus EMA50 on training-window closes only; bullish when EMA20 is more than 2% above EMA50, bearish when more than 2% below, otherwise sideways. Test candles are never used for classification.",
         "train_bars": train_bars,
         "test_bars": test_bars,
         "step_bars": step,
