@@ -200,3 +200,40 @@ def test_walk_forward_regime_metrics_are_grouped_by_training_window_only(monkeyp
     assert set(result["metrics"]["training_regime_performance"]) == {"bullish", "bearish", "sideways"}
     assert all(item["fold_count"] == 1 for item in result["metrics"]["training_regime_performance"].values())
     assert result["regime_method"].startswith("EMA20 versus EMA50")
+
+
+def test_cost_sensitivity_reuses_same_strategy_and_marks_liquidity_unmodelled():
+    from app.backtest import run_cost_sensitivity
+
+    candles = candles_from_closes([100 + (i % 7) for i in range(70)] + [107 + i * 1.2 for i in range(25)])
+    scenarios = [
+        {"id": "base", "label": "Base", "fee_bps": 0.5, "slippage_bps": 5},
+        {"id": "stress", "label": "Stress", "fee_bps": 25, "slippage_bps": 50},
+    ]
+    first = run_cost_sensitivity(candles, scenarios=scenarios, strategy="macd")
+    second = run_cost_sensitivity(candles, scenarios=scenarios, strategy="macd")
+    assert first == second
+    assert first["strategy_id"] == "macd"
+    assert first["provider_verified"] is False
+    assert first["scenario_count"] == 2
+    assert [item["id"] for item in first["scenarios"]] == ["base", "stress"]
+    assert first["scenarios"][0]["fee_bps_per_side"] == 0.5
+    assert first["scenarios"][1]["slippage_bps_per_side"] == 50
+    assert first["liquidity_impact"]["status"] == "not_modelled"
+    assert "illustrative" in first["assumption_note"]
+
+
+def test_cost_sensitivity_rejects_duplicate_or_invalid_scenarios():
+    from app.backtest import run_cost_sensitivity
+
+    candles = candles_from_closes([100 + (i % 5) for i in range(70)])
+    duplicate = [
+        {"id": "same", "fee_bps": 1, "slippage_bps": 2},
+        {"id": "same", "fee_bps": 3, "slippage_bps": 4},
+    ]
+    with pytest.raises(ValueError, match="unique"):
+        run_cost_sensitivity(candles, scenarios=duplicate)
+    invalid = [{"id": "bad", "fee_bps": 501, "slippage_bps": 2}]
+    with pytest.raises(ValueError, match="outside supported limits"):
+        run_cost_sensitivity(candles, scenarios=invalid)
+
