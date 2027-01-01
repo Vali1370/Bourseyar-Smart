@@ -445,3 +445,52 @@ def test_market_data_quality_endpoint_rejects_far_future_timestamp():
     )
     assert response.status_code == 422
     assert "future" in response.json()["detail"]
+
+
+def test_provider_backed_scan_rejects_duplicate_or_out_of_order_candles(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "fake-provider"
+
+        def list_symbols(self, market="all"):
+            return [SimpleNamespace(symbol="AAA")]
+
+        def get_candles(self, symbol, timeframe="1d", limit=500):
+            now = datetime.now(timezone.utc)
+            rows = [
+                SimpleNamespace(timestamp=now - timedelta(days=2), open=100, high=102, low=99, close=101, volume=10),
+                SimpleNamespace(timestamp=now - timedelta(days=2), open=101, high=103, low=100, close=102, volume=10),
+            ]
+            return rows
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.post("/api/v1/market/scan-provider?max_symbols=1&limit=40&lookback=30")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scan"]["scanned_symbols"] == 0
+    assert body["retrieval_failures"] == [
+        {"symbol": "AAA", "reason": "invalid_candle_sequence"}
+    ]
+
+
+def test_market_candles_endpoint_returns_bad_gateway_for_duplicate_timestamps(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "fake-provider"
+
+        def get_candles(self, symbol, timeframe="1d", limit=500):
+            stamp = datetime(2026, 12, 30, tzinfo=timezone.utc)
+            return [
+                SimpleNamespace(timestamp=stamp, open=100, high=102, low=99, close=101, volume=10),
+                SimpleNamespace(timestamp=stamp, open=101, high=103, low=100, close=102, volume=10),
+            ]
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.get("/api/v1/market/candles/AAA")
+    assert response.status_code == 502
