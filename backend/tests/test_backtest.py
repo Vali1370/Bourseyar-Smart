@@ -237,3 +237,31 @@ def test_cost_sensitivity_rejects_duplicate_or_invalid_scenarios():
     with pytest.raises(ValueError, match="outside supported limits"):
         run_cost_sensitivity(candles, scenarios=invalid)
 
+
+
+
+def test_cost_sensitivity_reports_deltas_against_named_base_scenario():
+    from app.backtest import run_cost_sensitivity
+
+    candles = candles_from_closes([100 + (i % 7) for i in range(70)] + [107 + i * 1.2 for i in range(25)])
+    result = run_cost_sensitivity(
+        candles,
+        strategy="macd",
+        scenarios=[
+            {"id": "stress", "label": "Stress", "fee_bps": 25, "slippage_bps": 50},
+            {"id": "base", "label": "Base", "fee_bps": 0.5, "slippage_bps": 5},
+        ],
+    )
+    assert result["base_scenario_id"] == "base"
+    by_id = {item["id"]: item for item in result["scenarios"]}
+    base = by_id["base"]
+    stress = by_id["stress"]
+    assert base["comparison_to_base"]["net_profit_delta"] == 0
+    assert base["comparison_to_base"]["return_delta_percentage_points"] == 0
+    assert stress["comparison_to_base"]["reference_scenario_id"] == "base"
+    assert stress["comparison_to_base"]["net_profit_delta"] == round(
+        stress["metrics"]["net_profit"] - base["metrics"]["net_profit"], 4
+    )
+    assert stress["comparison_to_base"]["return_delta_percentage_points"] == round(
+        stress["metrics"]["total_return_percent"] - base["metrics"]["total_return_percent"], 4
+    )
