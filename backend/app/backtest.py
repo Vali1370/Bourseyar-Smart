@@ -66,6 +66,22 @@ def _classify_training_regime(candles: Sequence[Mapping[str, object]], *, slope_
     return "sideways"
 
 
+def _classify_training_regime(candles: Sequence[Mapping[str, object]], threshold_percent: float = 2.0) -> str:
+    """Heuristic regime label using training-window data only (EMA20 vs EMA50)."""
+    closes = [float(item["close"]) for item in candles]
+    fast = ema(closes, 20)
+    slow = ema(closes, 50)
+    fast_value, slow_value = fast[-1], slow[-1]
+    if fast_value is None or slow_value is None or slow_value <= 0:
+        return "sideways"
+    distance_percent = (float(fast_value) / float(slow_value) - 1.0) * 100
+    if distance_percent >= threshold_percent:
+        return "bullish"
+    if distance_percent <= -threshold_percent:
+        return "bearish"
+    return "sideways"
+
+
 def run_backtest(
     candles: Sequence[Mapping[str, object]],
     *,
@@ -326,6 +342,7 @@ def run_walk_forward(
         test_start = cursor + train_bars
         test = data[test_start:test_start + test_bars]
         training_regime = _classify_training_regime(train)
+        training_regime = _classify_training_regime(train)
         training_results = [
             run_backtest(train, strategy=strategy, **common)
             for strategy in selected_strategies
@@ -338,6 +355,7 @@ def run_walk_forward(
                 "training_end": train[-1]["timestamp"].isoformat(),
                 "test_start": test[0]["timestamp"].isoformat(),
                 "test_end": test[-1]["timestamp"].isoformat(),
+                "training_regime": training_regime,
                 "selected_strategy": None,
                 "training_regime": training_regime,
                 "status": "no_training_trades",
@@ -377,6 +395,7 @@ def run_walk_forward(
             "training_end": train[-1]["timestamp"].isoformat(),
             "test_start": test[0]["timestamp"].isoformat(),
             "test_end": test[-1]["timestamp"].isoformat(),
+            "training_regime": training_regime,
             "selected_strategy": winner["strategy_id"],
             "training_regime": training_regime,
             "training_metrics": winner["metrics"],
@@ -413,6 +432,23 @@ def run_walk_forward(
         }
     best_fold_return = max(fold_returns)
     worst_fold_return = min(fold_returns)
+    regime_groups: dict[str, list[dict[str, object]]] = {"bullish": [], "bearish": [], "sideways": []}
+    for item in evaluated:
+        regime_groups[str(item["training_regime"])].append(item)
+    regime_metrics: dict[str, dict[str, object]] = {}
+    for regime, items in regime_groups.items():
+        returns = [float(item["out_of_sample_metrics"]["total_return_percent"]) for item in items]
+        compounded = 1.0
+        for value in returns:
+            compounded *= 1.0 + value / 100.0
+        regime_metrics[regime] = {
+            "fold_count": len(items),
+            "positive_fold_count": sum(1 for value in returns if value > 0),
+            "positive_fold_rate_percent": round(sum(1 for value in returns if value > 0) / len(returns) * 100, 4) if returns else 0,
+            "average_test_return_percent": round(sum(returns) / len(returns), 4) if returns else 0,
+            "compounded_test_return_percent": round((compounded - 1.0) * 100, 4) if returns else 0,
+            "average_test_drawdown_percent": round(sum(float(item["out_of_sample_metrics"]["max_drawdown_percent"]) for item in items) / len(items), 4) if items else 0,
+        }
     pnls = [float(item["net_pnl"]) for item in aggregate_trades]
     wins = [value for value in pnls if value > 0]
     losses = [value for value in pnls if value < 0]
@@ -423,6 +459,7 @@ def run_walk_forward(
         "provider_verified": False,
         "method": "rolling_train_select_then_non_overlapping_out_of_sample_test",
         "selection_rule": "highest training net return; lower training drawdown and more trades break ties",
+        "regime_method": "EMA20 versus EMA50 distance on training window only; bullish >= +2%, bearish <= -2%, otherwise sideways. Labels describe training-window regime, not the subsequent test regime.",
         "regime_method": "OLS slope of the last up-to-60 training closes divided by their mean; threshold +/-0.05% per bar. Test candles are never used for classification.",
         "train_bars": train_bars,
         "test_bars": test_bars,
