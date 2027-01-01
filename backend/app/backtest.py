@@ -369,6 +369,16 @@ def run_walk_forward(
     evaluated = [item for item in folds if item["status"] == "evaluated"]
     if not evaluated:
         raise ValueError("no walk-forward fold had a strategy with training trades")
+    fold_returns = [
+        float(item["out_of_sample_metrics"]["total_return_percent"])
+        for item in evaluated
+    ]
+    strategy_selection_counts: dict[str, int] = {}
+    for item in evaluated:
+        strategy_id = str(item["selected_strategy"])
+        strategy_selection_counts[strategy_id] = strategy_selection_counts.get(strategy_id, 0) + 1
+    best_fold_return = max(fold_returns)
+    worst_fold_return = min(fold_returns)
     pnls = [float(item["net_pnl"]) for item in aggregate_trades]
     wins = [value for value in pnls if value > 0]
     losses = [value for value in pnls if value < 0]
@@ -394,6 +404,14 @@ def run_walk_forward(
             "win_rate_percent": round(len(wins) / len(pnls) * 100, 4) if pnls else 0,
             "profit_factor": round(gross_profit / gross_loss, 4) if gross_loss else (None if not gross_profit else "infinite"),
             "max_drawdown_percent": _equity_metrics(stitched_equity) if stitched_equity else 0,
+            "positive_fold_count": sum(1 for value in fold_returns if value > 0),
+            "positive_fold_rate_percent": round(
+                sum(1 for value in fold_returns if value > 0) / len(fold_returns) * 100, 4
+            ),
+            "average_fold_return_percent": round(sum(fold_returns) / len(fold_returns), 4),
+            "best_fold_return_percent": round(best_fold_return, 4),
+            "worst_fold_return_percent": round(worst_fold_return, 4),
+            "strategy_selection_counts": strategy_selection_counts,
         },
         "folds": folds,
         "trades": aggregate_trades,
