@@ -156,3 +156,47 @@ def test_walk_forward_regime_is_based_only_on_training_window(monkeypatch):
     assert fold["test_start"] > fold["training_end"]
     assert result["metrics"]["training_regime_performance"]["bullish"]["fold_count"] == 1
     assert result["metrics"]["training_regime_performance"]["bearish"]["fold_count"] == 0
+
+
+
+def test_training_regime_classifier_uses_ema_distance():
+    from app.backtest import _classify_training_regime
+
+    rising = candles_from_closes([100 * (1.004 ** index) for index in range(120)])
+    falling = candles_from_closes([100 * (0.996 ** index) for index in range(120)])
+    flat = candles_from_closes([100.0] * 120)
+    assert _classify_training_regime(rising) == "bullish"
+    assert _classify_training_regime(falling) == "bearish"
+    assert _classify_training_regime(flat) == "sideways"
+
+
+def test_walk_forward_regime_metrics_are_grouped_by_training_window_only(monkeypatch):
+    from app import backtest
+
+    data = candles_from_closes([100 + (index % 8) for index in range(360)])
+    regimes = iter(["bullish", "bearish", "sideways"])
+    monkeypatch.setattr(backtest, "_classify_training_regime", lambda rows: next(regimes))
+
+    def fake_run(rows, *, strategy="ema_rsi", **kwargs):
+        capital = kwargs["initial_capital"]
+        training = len(rows) == 120
+        result_return = {"ema_rsi": 2.0, "macd": 1.0, "rsi_reversal": 0.5}[strategy] if training else 1.0
+        if not training:
+            result_return = 3.0 if rows[0]["timestamp"].day == 1 else (-2.0 if rows[0]["timestamp"].day == 1 else 1.0)
+        final = capital * (1 + result_return / 100)
+        return {
+            "strategy_id": strategy,
+            "metrics": {"trade_count": 1, "total_return_percent": result_return, "max_drawdown_percent": 1.0},
+            "trades": [{"net_pnl": final - capital}],
+            "equity_curve": [
+                {"timestamp": rows[0]["timestamp"].isoformat(), "equity": capital},
+                {"timestamp": rows[-1]["timestamp"].isoformat(), "equity": final},
+            ],
+        }
+
+    monkeypatch.setattr(backtest, "run_backtest", fake_run)
+    result = backtest.run_walk_forward(data, train_bars=120, test_bars=60, step_bars=60)
+    assert [fold["training_regime"] for fold in result["folds"]] == ["bullish", "bearish", "sideways"]
+    assert set(result["metrics"]["training_regime_performance"]) == {"bullish", "bearish", "sideways"}
+    assert all(item["fold_count"] == 1 for item in result["metrics"]["training_regime_performance"].values())
+    assert result["regime_method"].startswith("EMA20 versus EMA50")
