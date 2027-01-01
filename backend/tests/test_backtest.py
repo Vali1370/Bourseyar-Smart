@@ -123,3 +123,36 @@ def test_walk_forward_rejects_overlapping_or_short_windows():
         run_walk_forward(data, train_bars=120, test_bars=90, step_bars=60)
     with pytest.raises(ValueError, match="train_bars and test_bars"):
         run_walk_forward(data, train_bars=50, test_bars=90)
+
+
+def test_training_regime_classifier_distinguishes_trend_and_flat_series():
+    from app.backtest import _classify_training_regime
+
+    assert _classify_training_regime(candles_from_closes([100 + i * 2 for i in range(120)])) == "bullish"
+    assert _classify_training_regime(candles_from_closes([340 - i * 2 for i in range(120)])) == "bearish"
+    assert _classify_training_regime(candles_from_closes([100 + (i % 2) * 0.01 for i in range(120)])) == "sideways"
+
+
+def test_walk_forward_regime_is_based_only_on_training_window(monkeypatch):
+    from app import backtest
+
+    data = candles_from_closes([100 + i * 0.8 for i in range(120)] + [196 - i * 0.8 for i in range(90)])
+    def fake_run(rows, *, strategy="ema_rsi", **kwargs):
+        capital = kwargs["initial_capital"]
+        final = capital * 1.01
+        return {
+            "strategy_id": strategy,
+            "metrics": {"trade_count": 1, "total_return_percent": 1.0, "max_drawdown_percent": 1.0},
+            "trades": [{"net_pnl": final - capital}],
+            "equity_curve": [
+                {"timestamp": rows[0]["timestamp"].isoformat(), "equity": capital},
+                {"timestamp": rows[-1]["timestamp"].isoformat(), "equity": final},
+            ],
+        }
+    monkeypatch.setattr(backtest, "run_backtest", fake_run)
+    result = backtest.run_walk_forward(data, train_bars=120, test_bars=90, strategies=("macd",))
+    fold = result["folds"][0]
+    assert fold["training_regime"] == "bullish"
+    assert fold["test_start"] > fold["training_end"]
+    assert result["metrics"]["training_regime_performance"]["bullish"]["fold_count"] == 1
+    assert result["metrics"]["training_regime_performance"]["bearish"]["fold_count"] == 0
