@@ -42,7 +42,19 @@ type WalkForwardResult = {
   provider_verified: boolean;
   evaluated_fold_count: number;
   skipped_fold_count: number;
-  metrics: { total_return_percent: number; max_drawdown_percent: number; trade_count: number; win_rate_percent: number; final_equity: number };
+  metrics: {
+    total_return_percent: number;
+    max_drawdown_percent: number;
+    trade_count: number;
+    win_rate_percent: number;
+    final_equity: number;
+    positive_fold_count: number;
+    positive_fold_rate_percent: number;
+    average_fold_return_percent: number;
+    best_fold_return_percent: number;
+    worst_fold_return_percent: number;
+    strategy_selection_counts: Record<string, number>;
+  };
   folds: WalkForwardFold[];
   equity_curve: { timestamp: string; equity: number; fold: number }[];
   warning: string;
@@ -312,6 +324,18 @@ export default function App() {
               <Tile title="نرخ برد" value={`${formatNumber(walkForward.metrics.win_rate_percent)}٪`} note="معاملات بسته‌شده آزمون" />
             </View>
             <Text style={styles.hint}>پنجره‌های ارزیابی‌شده: {formatNumber(walkForward.evaluated_fold_count)} · ردشده: {formatNumber(walkForward.skipped_fold_count)} · تأیید منبع داده: خیر</Text>
+            <View style={styles.grid}>
+              <Tile title="پنجره‌های مثبت" value={`${formatNumber(walkForward.metrics.positive_fold_count)} از ${formatNumber(walkForward.evaluated_fold_count)}`} note={`${formatNumber(walkForward.metrics.positive_fold_rate_percent)}٪ پنجره‌ها سودده`} />
+              <Tile title="میانگین بازده پنجره" value={`${formatNumber(walkForward.metrics.average_fold_return_percent)}٪`} note="میانگین ساده بازده پنجره‌های آزمون" />
+              <Tile title="بهترین پنجره" value={`${formatNumber(walkForward.metrics.best_fold_return_percent)}٪`} note="بیشترین بازده خارج از نمونه" />
+              <Tile title="ضعیف‌ترین پنجره" value={`${formatNumber(walkForward.metrics.worst_fold_return_percent)}٪`} note="کمترین بازده خارج از نمونه" />
+            </View>
+            <View style={styles.panel}>
+              <Text style={styles.panelText}>تعداد دفعات انتخاب هر استراتژی</Text>
+              {Object.entries(walkForward.metrics.strategy_selection_counts).map(([strategyId, count]) => (
+                <Text key={strategyId} style={styles.comparisonValue}>{strategyId}: {formatNumber(count)} پنجره</Text>
+              ))}
+            </View>
             <View style={styles.panel}>
               <Text style={styles.panelText}>منحنی سرمایه خارج از نمونه</Text>
               <Text style={styles.hint}>هر ستون یک نقطه از مسیر سرمایه است؛ نمودار فقط داده‌های آزمون را نشان می‌دهد.</Text>
