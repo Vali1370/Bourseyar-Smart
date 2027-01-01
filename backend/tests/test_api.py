@@ -494,3 +494,32 @@ def test_market_candles_endpoint_returns_bad_gateway_for_duplicate_timestamps(mo
     monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
     response = client.get("/api/v1/market/candles/AAA")
     assert response.status_code == 502
+
+
+
+def test_market_candles_endpoint_defaults_missing_volume_and_reports_quality_flags(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app import main
+
+    class FakeProvider:
+        name = "fake-provider"
+
+        def get_candles(self, symbol, timeframe="1d", limit=500):
+            start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+            return [
+                SimpleNamespace(timestamp=start, open=100, high=102, low=99, close=100),
+                SimpleNamespace(timestamp=start + timedelta(days=1), open=125, high=127, low=124, close=125),
+            ]
+
+    monkeypatch.setattr(main, "get_market_data_provider", lambda: FakeProvider())
+    response = client.get("/api/v1/market/candles/AAA")
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["volume"] for item in body["candles"]] == [0, 0]
+    assert [flag["code"] for flag in body["quality_flags"]] == [
+        "zero_volume",
+        "zero_volume",
+        "large_close_to_close_change",
+    ]
+    assert body["provider_verified"] is False
