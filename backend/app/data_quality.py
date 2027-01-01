@@ -25,7 +25,10 @@ def assess_data_quality(
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("now must include a timezone")
-    age_seconds = max(0, int((current - as_of).total_seconds()))
+    raw_age_seconds = (current - as_of).total_seconds()
+    if raw_age_seconds < -60:
+        raise ValueError("as_of must not be more than 60 seconds in the future")
+    age_seconds = max(0, int(raw_age_seconds))
     coverage_percent = round(received_count / expected_count * 100, 2)
     fresh = age_seconds <= max_age_seconds
     complete = received_count == expected_count
