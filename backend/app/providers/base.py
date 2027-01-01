@@ -48,10 +48,12 @@ def validate_candle_sequence(candles: Sequence[MarketCandle]) -> None:
             raise ValueError("candle timestamps must include a timezone")
         if previous is not None and stamp <= previous:
             raise ValueError("candle timestamps must be strictly increasing and unique")
-        values = (candle.open, candle.high, candle.low, candle.close, candle.volume)
+        # Match the API Candle model: omitted volume is represented as zero.
+        volume = getattr(candle, "volume", 0)
+        values = (candle.open, candle.high, candle.low, candle.close, volume)
         if any(not isinstance(value, (int, float)) or not isfinite(value) for value in values):
             raise ValueError("candle values must be finite numbers")
-        if min(candle.open, candle.high, candle.low, candle.close) <= 0 or candle.volume < 0:
+        if min(candle.open, candle.high, candle.low, candle.close) <= 0 or volume < 0:
             raise ValueError("candle prices must be positive and volume must not be negative")
         if candle.high < max(candle.open, candle.close, candle.low) or candle.low > min(candle.open, candle.close, candle.high):
             raise ValueError("candle OHLC values are inconsistent")
