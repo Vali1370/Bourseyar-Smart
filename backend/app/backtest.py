@@ -49,23 +49,6 @@ def _equity_metrics(equity: list[dict[str, object]]) -> float:
     return round(max_drawdown * 100, 4)
 
 
-def _classify_training_regime(candles: Sequence[Mapping[str, object]], *, slope_threshold: float = 0.0005) -> str:
-    """Classify the training window only; positive/negative normalized OLS slope."""
-    closes = [float(row["close"]) for row in candles[-60:]]
-    if len(closes) < 30:
-        raise ValueError("at least 30 training closes are required for regime classification")
-    x_mean = (len(closes) - 1) / 2
-    y_mean = sum(closes) / len(closes)
-    denominator = sum((index - x_mean) ** 2 for index in range(len(closes)))
-    slope = sum((index - x_mean) * (value - y_mean) for index, value in enumerate(closes)) / denominator
-    normalized_slope = slope / y_mean if y_mean else 0.0
-    if normalized_slope > slope_threshold:
-        return "bullish"
-    if normalized_slope < -slope_threshold:
-        return "bearish"
-    return "sideways"
-
-
 def _classify_training_regime(candles: Sequence[Mapping[str, object]], threshold_percent: float = 2.0) -> str:
     """Heuristic regime label using training-window data only (EMA20 vs EMA50)."""
     closes = [float(item["close"]) for item in candles]
