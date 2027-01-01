@@ -470,3 +470,68 @@ def run_walk_forward(
         "equity_curve": stitched_equity,
         "warning": "Walk-forward فقط یک آزمون تاریخی خارج از نمونه است. هر پنجره آزمون مستقل اجرا و بازده پنجره‌ها به‌صورت مرکب زنجیره شده است؛ ۶۰ کندل ابتدایی هر پنجره آزمون برای گرم‌شدن اندیکاتورها داخل همان پنجره استفاده می‌شود. داده ورودی و منبع آن مستقلاً تأیید نشده و هزینه‌ها/محدودیت‌های واقعی بازار ممکن است کامل مدل نشده باشند. نتیجه تضمین‌کننده آینده نیست.",
     }
+
+
+def run_cost_sensitivity(
+    candles: Sequence[Mapping[str, object]],
+    *,
+    scenarios: Sequence[Mapping[str, object]],
+    strategy: str = "ema_rsi",
+    initial_capital: float = 100_000_000,
+    risk_per_trade: float = 0.01,
+    max_position_fraction: float = 0.95,
+    atr_period: int = 14,
+    stop_atr_multiple: float = 1.5,
+    reward_risk_multiple: float = 2.0,
+) -> dict[str, object]:
+    """Run the same strategy/history under explicit fee and slippage assumptions."""
+    if not scenarios or len(scenarios) > 8:
+        raise ValueError("one to eight cost scenarios are required")
+    scenario_ids = [str(item.get("id", "")).strip() for item in scenarios]
+    if any(not item for item in scenario_ids) or len(set(scenario_ids)) != len(scenario_ids):
+        raise ValueError("scenario ids must be non-empty and unique")
+    common = {
+        "initial_capital": initial_capital,
+        "risk_per_trade": risk_per_trade,
+        "max_position_fraction": max_position_fraction,
+        "atr_period": atr_period,
+        "stop_atr_multiple": stop_atr_multiple,
+        "reward_risk_multiple": reward_risk_multiple,
+        "strategy": strategy,
+    }
+    results: list[dict[str, object]] = []
+    for scenario in scenarios:
+        try:
+            fee_bps = float(scenario["fee_bps"])
+            slippage_bps = float(scenario["slippage_bps"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("each scenario requires numeric fee_bps and slippage_bps") from exc
+        if not isfinite(fee_bps) or not isfinite(slippage_bps) or fee_bps < 0 or fee_bps > 500 or slippage_bps < 0 or slippage_bps > 1000:
+            raise ValueError("scenario fee/slippage values are outside supported limits")
+        result = run_backtest(
+            candles,
+            fee_bps=fee_bps,
+            slippage_bps=slippage_bps,
+            **common,
+        )
+        results.append({
+            "id": str(scenario["id"]),
+            "label": str(scenario.get("label", scenario["id"])),
+            "fee_bps_per_side": fee_bps,
+            "slippage_bps_per_side": slippage_bps,
+            "metrics": result["metrics"],
+        })
+    return {
+        "data_status": "user_supplied_historical",
+        "provider_verified": False,
+        "strategy_id": strategy,
+        "scenario_count": len(results),
+        "scenarios": results,
+        "liquidity_impact": {
+            "status": "not_modelled",
+            "reason": "The backtest has no verified order-book depth, executable volume, or market-impact model; no liquidity adjustment was applied.",
+        },
+        "assumption_note": "Scenario costs are illustrative user-configurable assumptions, not verified Iranian-market fee schedules or execution estimates. Fees and slippage are applied per side.",
+        "warning": "All scenarios reuse the same supplied historical candles and strategy. Results are hypothetical, provider verification is false, and historical performance does not predict future results.",
+    }
+
