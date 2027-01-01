@@ -49,6 +49,23 @@ def _equity_metrics(equity: list[dict[str, object]]) -> float:
     return round(max_drawdown * 100, 4)
 
 
+def _classify_training_regime(candles: Sequence[Mapping[str, object]], *, slope_threshold: float = 0.0005) -> str:
+    """Classify the training window only; positive/negative normalized OLS slope."""
+    closes = [float(row["close"]) for row in candles[-60:]]
+    if len(closes) < 30:
+        raise ValueError("at least 30 training closes are required for regime classification")
+    x_mean = (len(closes) - 1) / 2
+    y_mean = sum(closes) / len(closes)
+    denominator = sum((index - x_mean) ** 2 for index in range(len(closes)))
+    slope = sum((index - x_mean) * (value - y_mean) for index, value in enumerate(closes)) / denominator
+    normalized_slope = slope / y_mean if y_mean else 0.0
+    if normalized_slope > slope_threshold:
+        return "bullish"
+    if normalized_slope < -slope_threshold:
+        return "bearish"
+    return "sideways"
+
+
 def run_backtest(
     candles: Sequence[Mapping[str, object]],
     *,
@@ -308,6 +325,7 @@ def run_walk_forward(
         train = data[cursor:cursor + train_bars]
         test_start = cursor + train_bars
         test = data[test_start:test_start + test_bars]
+        training_regime = _classify_training_regime(train)
         training_results = [
             run_backtest(train, strategy=strategy, **common)
             for strategy in selected_strategies
@@ -321,6 +339,7 @@ def run_walk_forward(
                 "test_start": test[0]["timestamp"].isoformat(),
                 "test_end": test[-1]["timestamp"].isoformat(),
                 "selected_strategy": None,
+                "training_regime": training_regime,
                 "status": "no_training_trades",
             })
             cursor += step
@@ -359,6 +378,7 @@ def run_walk_forward(
             "test_start": test[0]["timestamp"].isoformat(),
             "test_end": test[-1]["timestamp"].isoformat(),
             "selected_strategy": winner["strategy_id"],
+            "training_regime": training_regime,
             "training_metrics": winner["metrics"],
             "out_of_sample_metrics": test_result["metrics"],
             "status": "evaluated",
@@ -377,6 +397,20 @@ def run_walk_forward(
     for item in evaluated:
         strategy_id = str(item["selected_strategy"])
         strategy_selection_counts[strategy_id] = strategy_selection_counts.get(strategy_id, 0) + 1
+    regime_groups: dict[str, list[dict[str, object]]] = {"bullish": [], "bearish": [], "sideways": []}
+    for item in evaluated:
+        regime_groups[str(item["training_regime"])].append(item)
+    regime_performance: dict[str, dict[str, object]] = {}
+    for regime, group in regime_groups.items():
+        returns = [float(item["out_of_sample_metrics"]["total_return_percent"]) for item in group]
+        regime_performance[regime] = {
+            "fold_count": len(group),
+            "positive_fold_count": sum(1 for value in returns if value > 0),
+            "positive_fold_rate_percent": round(sum(1 for value in returns if value > 0) / len(returns) * 100, 4) if returns else 0,
+            "average_test_return_percent": round(sum(returns) / len(returns), 4) if returns else 0,
+            "compounded_test_return_percent": round((__import__("math").prod(1 + value / 100 for value in returns) - 1) * 100, 4) if returns else 0,
+            "average_test_drawdown_percent": round(sum(float(item["out_of_sample_metrics"]["max_drawdown_percent"]) for item in group) / len(group), 4) if group else 0,
+        }
     best_fold_return = max(fold_returns)
     worst_fold_return = min(fold_returns)
     pnls = [float(item["net_pnl"]) for item in aggregate_trades]
@@ -389,6 +423,7 @@ def run_walk_forward(
         "provider_verified": False,
         "method": "rolling_train_select_then_non_overlapping_out_of_sample_test",
         "selection_rule": "highest training net return; lower training drawdown and more trades break ties",
+        "regime_method": "OLS slope of the last up-to-60 training closes divided by their mean; threshold +/-0.05% per bar. Test candles are never used for classification.",
         "train_bars": train_bars,
         "test_bars": test_bars,
         "step_bars": step,
@@ -412,6 +447,7 @@ def run_walk_forward(
             "best_fold_return_percent": round(best_fold_return, 4),
             "worst_fold_return_percent": round(worst_fold_return, 4),
             "strategy_selection_counts": strategy_selection_counts,
+            "training_regime_performance": regime_performance,
         },
         "folds": folds,
         "trades": aggregate_trades,
