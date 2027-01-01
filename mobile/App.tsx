@@ -37,10 +37,17 @@ type SensitivityScenario = {
   fee_bps_per_side: number;
   slippage_bps_per_side: number;
   metrics: BacktestMetrics;
+  comparison_to_base: {
+    reference_scenario_id: string;
+    net_profit_delta: number;
+    return_delta_percentage_points: number;
+    max_drawdown_delta_percentage_points: number;
+  };
 };
 type SensitivityResult = {
   provider_verified: boolean;
   strategy_id: string;
+  base_scenario_id: string;
   scenarios: SensitivityScenario[];
   liquidity_impact: { status: string; reason: string };
   assumption_note: string;
@@ -395,6 +402,9 @@ export default function App() {
                   <Text style={styles.comparisonValue}>نرخ برد: {formatNumber(scenario.metrics.win_rate_percent)}٪</Text>
                   <Text style={styles.comparisonValue}>کارمزد هر سمت: {formatNumber(scenario.fee_bps_per_side)} bps</Text>
                   <Text style={styles.comparisonValue}>لغزش هر سمت: {formatNumber(scenario.slippage_bps_per_side)} bps</Text>
+                  <Text style={styles.comparisonValue}>تغییر سود خالص نسبت به پایه: {formatNumber(scenario.comparison_to_base.net_profit_delta)}</Text>
+                  <Text style={styles.comparisonValue}>تغییر بازده نسبت به پایه: {formatNumber(scenario.comparison_to_base.return_delta_percentage_points)} واحد درصد</Text>
+                  <Text style={styles.comparisonValue}>تغییر افت نسبت به پایه: {formatNumber(scenario.comparison_to_base.max_drawdown_delta_percentage_points)} واحد درصد</Text>
                 </View>
               </View>
             ))}
