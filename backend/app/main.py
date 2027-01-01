@@ -11,7 +11,7 @@ from app.data_quality import assess_data_quality
 from app.market_scanner import scan_market_snapshot
 from app.backtest import run_backtest, run_walk_forward, run_cost_sensitivity
 from app.providers.factory import get_market_data_provider
-from app.providers.base import ProviderNotConfiguredError
+from app.providers.base import ProviderNotConfiguredError, validate_candle_sequence
 
 app = FastAPI(title="Bourseyar Smart API", description="API اولیه بورس‌یار هوشمند", version="0.5.0")
 
@@ -465,6 +465,10 @@ def market_candles(symbol: str, timeframe: str = "1d", limit: int = 500):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail="دریافت کندل از منبع داده ناموفق بود.") from exc
+    try:
+        validate_candle_sequence(candles)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="منبع داده کندل‌های نامعتبر یا نامرتب برگرداند.") from exc
     return {
         "symbol": symbol,
         "timeframe": timeframe,
@@ -532,16 +536,19 @@ def scan_configured_market(
             if not candles:
                 retrieval_failures.append({"symbol": symbol, "reason": "empty_history"})
                 continue
-            latest = max(candles, key=lambda item: item.timestamp)
+            validate_candle_sequence(candles)
+            latest = candles[-1]
             snapshot[symbol] = {
                 "source": provider.name,
                 "as_of": latest.timestamp,
-                "closes": [item.close for item in sorted(candles, key=lambda item: item.timestamp)],
+                "closes": [item.close for item in candles],
                 "candles": [
                     {"open": item.open, "high": item.high, "low": item.low, "close": item.close}
-                    for item in sorted(candles, key=lambda item: item.timestamp)
+                    for item in candles
                 ],
             }
+        except ValueError:
+            retrieval_failures.append({"symbol": symbol, "reason": "invalid_candle_sequence"})
         except Exception:
             retrieval_failures.append({"symbol": symbol, "reason": "provider_fetch_failed"})
 
