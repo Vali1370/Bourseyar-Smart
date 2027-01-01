@@ -33,7 +33,6 @@ type StrategyComparison = { strategy_id: string; strategy: string; metrics: Back
 type WalkForwardFold = {
   fold: number;
   selected_strategy: string | null;
-  training_regime?: "bullish" | "bearish" | "sideways";
   status: string;
   training_regime?: "bullish" | "bearish" | "sideways";
   training_metrics?: { total_return_percent: number; max_drawdown_percent: number };
